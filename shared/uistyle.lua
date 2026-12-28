@@ -3,7 +3,7 @@ DelibInventory = DelibInventory or {}
 local UiStyle = {}
 DelibInventory.UiStyle = UiStyle
 
-UiStyle.DefaultAccent = '#38bdf8'
+UiStyle.DefaultAccent = '#3AB0E0'
 UiStyle.WeightOk = 0
 UiStyle.WeightWarn = 1
 UiStyle.WeightFull = 2

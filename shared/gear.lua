@@ -35,36 +35,36 @@ function Gear.DefaultLines()
     return {
         '# DELIB_Inventory armory gear. One item per line.',
         '# tab|name|category|weight kg|issue qty|standard issue (1/0)|weapon name or hash|ammo|use|extra k=v;k=v',
-        'Weapons|Combat Pistol|weapon|1.0|1|1|CombatPistol|48|weapon|',
-        'Weapons|Stun Gun|weapon|0.4|1|1|StunGun|1|weapon|',
-        'Weapons|Nightstick|weapon|0.5|1|1|Nightstick|0|weapon|',
-        'Weapons|Carbine Rifle|weapon|3.0|1|0|CarbineRifle|90|weapon|',
-        'Weapons|Pump Shotgun|weapon|3.0|1|0|PumpShotgun|24|weapon|',
-        'Lights|Flashlight|weapon|0.3|1|1|Flashlight|0|weapon|',
-        'Lights|Tactical Light|tool|0.2|1|0||0|tactlight|',
-        'Tools|Slim Jim|tool|0.3|1|1|||',
-        'Tools|Pry Bar|tool|2.0|1|0|||',
-        'Tools|Halligan Bar|tool|3.5|1|0|||',
-        'Tools|Fingerprint Kit|tool|1.0|1|1|||',
-        'Tools|Evidence Bags|tool|0.1|5|1|||',
-        'Tools|Traffic Cones|tool|1.0|3|0|||',
-        'Tools|Road Flares|tool|0.2|5|0|||',
+        'Weapons|Combat Pistol|weapon|1.0|1|1|CombatPistol|48|weapon|icon=duty_pistol',
+        'Weapons|Stun Gun|weapon|0.4|1|1|StunGun|1|weapon|icon=taser',
+        'Weapons|Nightstick|weapon|0.5|1|1|Nightstick|0|weapon|icon=nightstick',
+        'Weapons|Carbine Rifle|weapon|3.0|1|0|CarbineRifle|90|weapon|icon=carbine_rifle',
+        'Weapons|Pump Shotgun|weapon|3.0|1|0|PumpShotgun|24|weapon|icon=pump_shotgun',
+        'Lights|Flashlight|weapon|0.3|1|1|Flashlight|0|weapon|icon=flashlight',
+        'Lights|Tactical Light|tool|0.2|1|0||0|tactlight|icon=tactical_light',
+        'Tools|Slim Jim|tool|0.3|1|1||||icon=slim_jim',
+        'Tools|Pry Bar|tool|2.0|1|0||||icon=pry_bar',
+        'Tools|Halligan Bar|tool|3.5|1|0||||icon=halligan_bar',
+        'Tools|Fingerprint Kit|tool|1.0|1|1||||icon=fingerprint_kit',
+        'Tools|Evidence Bags|tool|0.1|5|1||||icon=evidence_bags',
+        'Tools|Traffic Cones|tool|1.0|3|0||||icon=traffic_cones',
+        'Tools|Road Flares|tool|0.2|5|0||||icon=road_flares',
         'Tools|Spike Strip|tool|4.0|1|0||0|spikes|',
-        'Tools|Binoculars|tool|0.6|1|0|||',
-        'Tools|Radio|phone|0.3|1|1|||',
-        'Tools|Camera|tool|0.8|1|0|||',
+        'Tools|Binoculars|tool|0.6|1|0||||icon=binoculars',
+        'Tools|Radio|phone|0.3|1|1||||icon=police_radio',
+        'Tools|Camera|tool|0.8|1|0||||icon=camera',
         'Tools|Speed Radar Gun|tool|1.2|1|0||||icon=speed_radar',
         'Tools|Body Camera|tool|0.3|1|0||||icon=body_camera',
         'Tools|Rugged Tablet|phone|0.6|1|0|||tablet|icon=rugged_tablet',
-        'Tools|Handcuffs|tool|0.3|2|1|||',
-        'Tools|Zip Ties|tool|0.1|10|0|||',
-        'Medical|Medkit|medical|1.0|1|1||0|heal|consume=1;heal=100',
-        'Medical|Tourniquet|medical|0.2|1|0||0|heal|consume=1;heal=25',
-        'Medical|Naloxone|medical|0.1|2|0||0||consume=0',
-        'Armor/Ammo|Body Armor|tool|3.0|1|1||0|armor|consume=1',
-        'Armor/Ammo|Pistol Ammo Box|ammo|0.5|1|1||0|ammo|consume=1;ammoType=pistol;ammoQty=48',
-        'Armor/Ammo|Rifle Ammo Box|ammo|0.8|1|1||0|ammo|consume=1;ammoType=rifle;ammoQty=60',
-        'Armor/Ammo|Shotgun Shells|ammo|0.6|1|1||0|ammo|consume=1;ammoType=shotgun;ammoQty=16',
+        'Tools|Handcuffs|tool|0.3|2|1||||icon=handcuffs',
+        'Tools|Zip Ties|tool|0.1|10|0||||icon=zip_ties',
+        'Medical|Medkit|medical|1.0|1|1||0|heal|consume=1;heal=100;icon=first_aid_kit',
+        'Medical|Tourniquet|medical|0.2|1|0||0|heal|consume=1;heal=25;icon=tourniquet',
+        'Medical|Naloxone|medical|0.1|2|0||0||consume=0;icon=naloxone',
+        'Armor/Ammo|Body Armor|tool|3.0|1|1||0|armor|consume=1;icon=body_armor',
+        'Armor/Ammo|Pistol Ammo Box|ammo|0.5|1|1||0|ammo|consume=1;ammoType=pistol;ammoQty=48;icon=pistol_ammo_box',
+        'Armor/Ammo|Rifle Ammo Box|ammo|0.8|1|1||0|ammo|consume=1;ammoType=rifle;ammoQty=60;icon=rifle_ammo_box',
+        'Armor/Ammo|Shotgun Shells|ammo|0.6|1|1||0|ammo|consume=1;ammoType=shotgun;ammoQty=16;icon=shotgun_shells',
     }
 end
 
@@ -149,6 +149,12 @@ function Gear.ToMeta(g)
     end
     if g.use and g.use ~= '' then
         m.use = g.use
+    end
+    if (m.icon == nil or m.icon == '') and DelibInventory.Items then
+        local icon = DelibInventory.Items.IconFor(g.name, nil)
+        if icon then
+            m.icon = icon
+        end
     end
     return m
 end

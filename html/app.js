@@ -15,28 +15,47 @@
         data: null,
         drag: null,
         hover: null,
+        pending: false,
+        lastClick: null,
         preview: typeof GetParentResourceName !== 'function',
     };
+
+    function clearDrag() {
+        state.drag = null;
+        ghost.classList.add('hidden');
+        ghost.innerHTML = '';
+    }
 
     function nui(name, payload) {
         if (state.preview) {
             handlePreview(name, payload || {});
             return;
         }
+        const locks = { move: 1, quickMove: 1, standardIssue: 1, split: 1, drop: 1 };
+        if (locks[name]) {
+            if (state.pending) return;
+            state.pending = true;
+            setTimeout(function () { state.pending = false; }, 1600);
+        }
         fetch('https://' + GetParentResourceName() + '/' + name, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json; charset=UTF-8' },
             body: JSON.stringify(payload || {}),
-        }).catch(function () {});
+        }).catch(function () { state.pending = false; });
     }
 
     function slotAt(slots, index) {
-        if (!slots) return null;
-        if (Array.isArray(slots) && slots[0] != null && slots[index] == null && slots[String(index)] == null) {
-            return slots[index - 1] || null;
+        if (!slots || index == null) return null;
+        const n = Number(index);
+        if (!n) return null;
+        // JSON arrays from Lua 1..n tables are 0-based in JS. Never read slots[n]
+        // on an array: that is the neighbouring slot and caused adjacent-item mutation.
+        if (Array.isArray(slots)) {
+            return slots[n - 1] != null ? slots[n - 1] : null;
         }
-        if (slots[index] != null) return slots[index];
-        return slots[String(index)] || null;
+        if (slots[String(n)] != null) return slots[String(n)];
+        if (slots[n] != null) return slots[n];
+        return null;
     }
 
     function weightState(used, max) {
@@ -72,7 +91,12 @@
             slot.dataset.panel = panel;
             slot.dataset.slot = String(i);
             if (item) {
-                slot.innerHTML = iconHtml(item) + (item.count > 1 ? '<div class="count">x' + item.count + '</div>' : '');
+                slot.classList.add('filled');
+                if (item.category) slot.classList.add('cat-' + String(item.category).toLowerCase());
+                slot.innerHTML = iconHtml(item) +
+                    '<div class="icon-name">' + item.name + '</div>' +
+                    '<div class="catbar"></div>' +
+                    (item.count > 1 ? '<div class="count">x' + item.count + '</div>' : '');
                 if (item.meta && item.meta.ammo && item.category === 'weapon') {
                     slot.innerHTML += '<div class="badge">' + item.meta.ammo + '</div>';
                 }
@@ -86,6 +110,7 @@
         const slots = (payload && payload.slots) || [];
         const keys = (payload && payload.keys) || ['1', '2', '3', '4', '5'];
         const active = (payload && payload.active) || '';
+        const activeSlot = Number((payload && payload.activeSlot) || 0);
         if (payload && payload.accent) {
             document.documentElement.style.setProperty('--accent', payload.accent);
         }
@@ -99,8 +124,10 @@
             slot.dataset.hotbar = String(i);
             slot.innerHTML = '<div class="key">' + (keys[i - 1] || i) + '</div>';
             if (item) {
+                slot.classList.add('filled');
                 slot.innerHTML += iconHtml(item) + (entry.count > 1 ? '<div class="count">x' + entry.count + '</div>' : '');
-                if (active && item.name && item.name.toLowerCase() === String(active).toLowerCase()) {
+                const nameMatch = active && item.name && item.name.toLowerCase() === String(active).toLowerCase();
+                if ((activeSlot && activeSlot === i) || (!activeSlot && nameMatch)) {
                     slot.classList.add('inhand');
                     slot.innerHTML += '<div class="inhand-label">IN HAND</div>';
                 }
@@ -153,6 +180,7 @@
             slots: data.hotbar || [],
             keys: ['1', '2', '3', '4', '5'],
             active: data.active || '',
+            activeSlot: data.activeSlot || 0,
             accent: data.accent,
         });
         hotbarEl.classList.remove('hidden');
@@ -323,7 +351,10 @@
         if (!t.panel) return;
         const item = itemAt(t.panel, t.slot);
         if (!item) return;
-        if (e.shiftKey && state.data.other) {
+        const now = Date.now();
+        const dbl = state.lastClick && state.lastClick.panel === t.panel && state.lastClick.slot === t.slot && (now - state.lastClick.at) < 320;
+        state.lastClick = { panel: t.panel, slot: t.slot, at: now };
+        if ((e.shiftKey || dbl) && state.data.other) {
             nui('quickMove', { panel: t.panel, slot: t.slot });
             return;
         }
@@ -337,8 +368,7 @@
     document.addEventListener('mouseup', function (e) {
         if (!state.drag) return;
         const drag = state.drag;
-        state.drag = null;
-        ghost.classList.add('hidden');
+        clearDrag();
         const t = targetFromPoint(e.clientX, e.clientY);
         if (drag.hotbar) {
             if (t && t.hotbar && t.hotbar !== drag.hotbar) nui('swapHotbar', { from: drag.hotbar, to: t.hotbar });
@@ -380,9 +410,13 @@
             requestAnimationFrame(function () { app.classList.add('visible'); });
             render(msg.data);
         } else if (msg.action === 'update') {
+            state.pending = false;
+            clearDrag();
             render(msg.data);
         } else if (msg.action === 'close') {
             state.open = false;
+            state.pending = false;
+            clearDrag();
             app.classList.remove('visible');
             hideOverlays();
             setTimeout(function () { if (!state.open) app.classList.add('hidden'); }, 150);
@@ -392,7 +426,17 @@
     });
 
     function sampleItem(name, count, category, weight, meta) {
-        return { name: name, count: count, category: category, unitWeight: weight, meta: meta || {}, caseNumber: meta && meta.caseNumber, evidenceId: meta && meta.evidenceId, stage: meta && meta.stage };
+        const icons = {
+            'Combat Pistol': 'duty_pistol', 'Stun Gun': 'taser', 'Nightstick': 'nightstick',
+            'Carbine Rifle': 'carbine_rifle', 'Pump Shotgun': 'pump_shotgun', Flashlight: 'flashlight',
+            'Tactical Light': 'tactical_light', 'Slim Jim': 'slim_jim', 'Fingerprint Kit': 'fingerprint_kit',
+            'Evidence Bags': 'evidence_bags', Handcuffs: 'handcuffs', Camera: 'camera', Medkit: 'first_aid_kit',
+            'Body Armor': 'body_armor', 'Pistol Ammo Box': 'pistol_ammo_box', Radio: 'police_radio',
+            Casing: 'loaded_magazine',
+        };
+        meta = meta || {};
+        if (!meta.icon && icons[name]) meta.icon = icons[name];
+        return { name: name, count: count, category: category, unitWeight: weight, meta: meta, caseNumber: meta && meta.caseNumber, evidenceId: meta && meta.evidenceId, stage: meta && meta.stage };
     }
 
     function previewArmoryTab(tab) {
@@ -440,7 +484,8 @@
             mode: mode || 'trunk',
             storageName: mode === 'glovebox' ? 'glovebox' : (mode === 'armory' ? 'armory' : 'trunk'),
             armory: mode === 'armory',
-            accent: '#38bdf8',
+            accent: '#3AB0E0',
+            activeSlot: 3,
             player: { columns: 5, rows: 5, slotCount: 25, maxWeight: 30, usedSlots: 6, totalWeight: 4.7, slots: playerSlots },
             hotbar: [
                 null,
@@ -497,6 +542,29 @@
         if (name === 'standardIssue' && state.data) {
             state.data.player.slots[10] = sampleItem('Flashlight', 1, 'weapon', 0.3, { issued: 'armory' });
             render(state.data);
+        }
+        if ((name === 'move' || name === 'quickMove') && state.data) {
+            const fromPanel = payload.fromPanel || payload.panel;
+            const fromSlot = payload.fromSlot || payload.slot;
+            const toPanel = payload.toPanel || (fromPanel === 'player' ? (state.data.armory ? 'armory' : 'trunk') : 'player');
+            const srcSlots = fromPanel === 'player' ? state.data.player.slots : state.data.other.slots;
+            const dstSlots = toPanel === 'player' ? state.data.player.slots : state.data.other.slots;
+            const item = slotAt(srcSlots, fromSlot);
+            if (item) {
+                let dest = payload.toSlot;
+                if (!dest) {
+                    dest = 1;
+                    while (slotAt(dstSlots, dest) && dest < 25) dest += 1;
+                }
+                if (fromPanel === 'armory') {
+                    dstSlots[String(dest)] = sampleItem(item.name, item.count, item.category, item.unitWeight, item.meta);
+                } else {
+                    dstSlots[String(dest)] = item;
+                    delete srcSlots[fromSlot];
+                    delete srcSlots[String(fromSlot)];
+                }
+                render(state.data);
+            }
         }
     }
 

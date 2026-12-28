@@ -79,8 +79,11 @@ local function push(src)
 end
 
 local function persistSession(src)
-    Store.PersistPlayer(src)
+    local rec = Store.PersistPlayer(src)
     local session = Store.GetSession(src)
+    if session and session.core and rec then
+        session.core.playerInv = rec.inventory
+    end
     if session and session.otherKey and session.mode == 'trunk' then
         Store.PersistVehicle('trunk', session.otherKey, session.otherInv)
     elseif session and session.otherKey and session.mode == 'glovebox' then

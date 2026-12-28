@@ -9,7 +9,7 @@ Config.NotificationsResourceName = 'DELIB_Notifications'
 Config.OpenKey = 'I'
 
 Config.UiScale = 1.0
-Config.AccentColor = '#38bdf8'
+Config.AccentColor = '#3AB0E0'
 
 Config.MaxWeight = 30.0
 Config.TrunkMaxWeight = 60.0

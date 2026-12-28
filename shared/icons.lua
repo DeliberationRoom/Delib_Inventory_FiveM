@@ -43,10 +43,19 @@ function Icons.Candidates(name, explicitIcon)
     if n ~= '' and aliases[n] then
         add(list, aliases[n])
     end
+    if DelibInventory.Items and DelibInventory.Items.EvidenceKey then
+        add(list, DelibInventory.Items.EvidenceKey(name))
+    end
     return list
 end
 
 function Icons.Pick(name, explicitIcon, exists)
+    if DelibInventory.Items and DelibInventory.Items.IconFor and not exists then
+        local png = DelibInventory.Items.IconFor(name, explicitIcon)
+        if png then
+            return png
+        end
+    end
     local candidates = Icons.Candidates(name, explicitIcon)
     for i = 1, #candidates do
         local k = candidates[i]
@@ -54,7 +63,8 @@ function Icons.Pick(name, explicitIcon, exists)
             if exists(k) then
                 return k
             end
-        elseif DelibInventory.DefaultIcons[k] then
+        elseif (DelibInventory.Items and DelibInventory.Items.PngKeys and DelibInventory.Items.PngKeys[k])
+            or DelibInventory.DefaultIcons[k] then
             return k
         end
     end

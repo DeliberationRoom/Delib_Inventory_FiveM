@@ -269,12 +269,28 @@ function Inventory:Clear()
     end
 end
 
+function Inventory.SlotAt(slots, index)
+    if type(slots) ~= 'table' or index == nil then
+        return nil
+    end
+    local i = tonumber(index)
+    if not i then
+        return nil
+    end
+    if slots[i] ~= nil then
+        return slots[i]
+    end
+    return slots[tostring(i)]
+end
+
 function Inventory:Snapshot()
+    -- String keys keep NUI JSON as an object. Numeric 1..n tables become JS arrays
+    -- and shift every slot by one, which mutates the neighbouring item on move.
     local slots = {}
     for i = 1, self.slotCount do
         local s = self.slots[i]
         if s then
-            slots[i] = {
+            slots[tostring(i)] = {
                 name = s.name,
                 count = s.count,
                 category = s.category,
