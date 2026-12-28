@@ -174,7 +174,7 @@ local function registerKeys()
             if IsPedInAnyVehicle(PlayerPedId(), false) then
                 return
             end
-            TriggerServerEvent('delib_inventory:server:useHotbar', slot)
+            DelibInventory.HotbarHud.Press(slot)
         end, false)
         RegisterCommand('-delib_hotbar_' .. slot, function() end, false)
         RegisterKeyMapping('+delib_hotbar_' .. slot, 'DELIB Hotbar Slot ' .. slot, 'keyboard', Config.HotbarKeys[slot])

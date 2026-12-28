@@ -142,7 +142,7 @@ function Hotbar:Snapshot(inv)
     local slots = {}
     for i = 1, Hotbar.SlotCount do
         local stack = inv and self:Resolve(i, inv) or nil
-        slots[i] = {
+        slots[tostring(i)] = {
             key = self.keys[i],
             assigned = self.keys[i] ~= nil,
             count = inv and self:CountOf(i, inv) or 0,
@@ -159,6 +159,51 @@ function Hotbar:Snapshot(inv)
         }
     end
     return slots
+end
+
+function Hotbar.NewUseState()
+    return { activeSlot = 0, activeName = '', kind = '' }
+end
+
+local function itemKind(item)
+    if not item then
+        return ''
+    end
+    local meta = item.meta or item
+    local use = tostring((meta and meta.use) or item.use or ''):lower()
+    if use == 'weapon' or (item.category == 'weapon') or (meta and meta.weaponHash and meta.weaponHash ~= '') then
+        return 'weapon'
+    end
+    if use == 'holdtool' or (DelibInventory.Tools and DelibInventory.Tools.IsHoldTool(item.name)) then
+        return 'tool'
+    end
+    return 'item'
+end
+
+--- Decide what a hotbar key press should do. Re-pressing the active weapon/tool slot holsters or stows.
+function Hotbar.Press(state, slot, item)
+    state = state or Hotbar.NewUseState()
+    slot = tonumber(slot) or 0
+    if slot < 1 or slot > Hotbar.SlotCount or not item then
+        return 'none', state
+    end
+    local kind = itemKind(item)
+    if state.activeSlot == slot and (kind == 'weapon' or kind == 'tool') then
+        state.activeSlot = 0
+        state.activeName = ''
+        state.kind = ''
+        return (kind == 'weapon') and 'holster' or 'stow', state
+    end
+    state.activeSlot = slot
+    state.activeName = item.name or ''
+    state.kind = kind
+    if kind == 'weapon' then
+        return 'equip', state
+    end
+    if kind == 'tool' then
+        return 'hold', state
+    end
+    return 'use', state
 end
 
 function Hotbar:Serialize()

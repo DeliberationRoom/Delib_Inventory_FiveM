@@ -19,7 +19,7 @@ This document is the `v1.0.0` contract for resources that talk to `DELIB_Invento
 | --- | --- | --- |
 | `OpenKey` | `I` | Letter/number only. Bound with `RegisterKeyMapping`. |
 | `HotbarKeys` | `1`–`5` | Letter/number only. |
-| `AccentColor` | `#38bdf8` | UI accent. |
+| `AccentColor` | `#3AB0E0` | UI accent. |
 | `MaxWeight` | `30.0` | Player carry limit in kg. `0` = unlimited. |
 | `TrunkMaxWeight` | `60.0` | Trunk limit in kg. |
 | `GloveboxMaxWeight` | `8.0` | Glovebox limit in kg. Grid is 3x2. |

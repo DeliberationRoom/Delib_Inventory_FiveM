@@ -18,6 +18,7 @@ loadRoot('shared/constants.lua')
 loadRoot('shared/json.lua')
 loadRoot('shared/categories.lua')
 loadRoot('shared/item.lua')
+loadRoot('shared/items.lua')
 loadRoot('shared/inventory.lua')
 loadRoot('shared/session.lua')
 loadRoot('shared/hotbar.lua')
@@ -326,6 +327,149 @@ test('weight bar states and accent parse', function()
     assertEqual(DelibInventory.UiStyle.WeightStateOf(10, 100), 0)
     assertEqual(DelibInventory.UiStyle.WeightStateOf(80, 100), 1)
     assertEqual(DelibInventory.UiStyle.WeightStateOf(99, 100), 2)
+end)
+
+test('moving a slot leaves populated neighbour slots untouched', function()
+    local inv = Inventory.New(5, 5, 0, 20)
+    inv:ForceSet(1, Item.Create('Handcuffs', 2, 'tool', 0.3, 't', nil))
+    inv:ForceSet(2, Item.Create('Medkit', 1, 'medical', 1.0, 't', nil))
+    inv:ForceSet(3, Item.Create('Radio', 1, 'phone', 0.3, 't', nil))
+    inv:ForceSet(4, Item.Create('Slim Jim', 1, 'tool', 0.3, 't', nil))
+    assertTrue(inv:MoveWithin(2, 8))
+    assertEqual(inv:Get(1).name, 'Handcuffs')
+    assertEqual(inv:Get(1).count, 2)
+    assertEqual(inv:Get(3).name, 'Radio')
+    assertEqual(inv:Get(4).name, 'Slim Jim')
+    assertEqual(inv:Get(8).name, 'Medkit')
+    assertTrue(inv:Get(2) == nil)
+
+    local trunk = Inventory.New(5, 4, 0, 20)
+    trunk:ForceSet(1, Item.Create('Pump Shotgun', 1, 'weapon', 3.0, 't', nil))
+    trunk:ForceSet(2, Item.Create('Carbine Rifle', 1, 'weapon', 3.0, 't', nil))
+    trunk:ForceSet(3, Item.Create('Body Armor', 1, 'tool', 3.0, 't', nil))
+    local session = Session.New(inv, trunk, 'trunk')
+    local r = Session.Move(session, 'trunk', 2, 'player', 6, 1)
+    assertEqual(r.moved, 1)
+    assertEqual(trunk:Get(1).name, 'Pump Shotgun')
+    assertEqual(trunk:Get(3).name, 'Body Armor')
+    assertTrue(trunk:Get(2) == nil)
+    assertEqual(inv:Get(6).name, 'Carbine Rifle')
+    assertEqual(inv:Get(1).name, 'Handcuffs')
+    assertEqual(inv:Get(3).name, 'Radio')
+
+    local snap = inv:Snapshot()
+    assertEqual(snap.slots['1'].name, 'Handcuffs')
+    assertEqual(snap.slots['3'].name, 'Radio')
+    assertTrue(snap.slots['2'] == nil)
+    assertEqual(Inventory.SlotAt(snap.slots, 1).name, 'Handcuffs')
+    assertEqual(Inventory.SlotAt(snap.slots, 3).name, 'Radio')
+end)
+
+test('taking 5+ sequential items from armory to player inventory', function()
+    local player = Inventory.New(5, 5, 30, 99)
+    local shelf = Inventory.New(5, 4, 0, 99)
+    Gear.FillArmory(shelf, Gear.Catalog, 'Weapons')
+    local session = Session.New(player, shelf, 'armory')
+    for i = 1, 5 do
+        local r = Session.Move(session, 'armory', i, 'player', i, 1)
+        assertEqual(r.moved, 1, 'armory drag ' .. i)
+        Gear.FillArmory(shelf, Gear.Catalog, 'Weapons')
+        session.otherInv = shelf
+    end
+    assertEqual(player:UsedSlots(), 5)
+    assertEqual(player:Get(1).name, 'Combat Pistol')
+    assertEqual(player:Get(2).name, 'Stun Gun')
+    assertEqual(player:Get(3).name, 'Nightstick')
+    assertEqual(player:Get(4).name, 'Carbine Rifle')
+    assertEqual(player:Get(5).name, 'Pump Shotgun')
+
+    -- Unlimited stock: take the same armory slot five more times after restock.
+    for n = 1, 5 do
+        local dest = 5 + n
+        local r = Session.QuickMove(session, 'armory', 1)
+        assertTrue(r.moved >= 1, 'quick-take ' .. n)
+        Gear.FillArmory(shelf, Gear.Catalog, 'Weapons')
+        session.otherInv = shelf
+        assertTrue(player:Get(dest) ~= nil or player:CountOf('Combat Pistol') >= n + 1)
+    end
+    assertTrue(player:CountOf('Combat Pistol') >= 6)
+
+    local issued = Inventory.New(5, 5, 30, 99)
+    local missed = {}
+    local done = Gear.StandardIssue(issued, Gear.Catalog, missed)
+    assertTrue(#done >= 5)
+    assertEqual(#missed, 0)
+end)
+
+test('hotbar equip then re-press same slot holsters', function()
+    local pistol = { name = 'Combat Pistol', category = 'weapon', meta = { weaponHash = '1593441988', use = 'weapon' } }
+    local cuffs = { name = 'Handcuffs', category = 'tool', meta = {} }
+    local st = Hotbar.NewUseState()
+    local action = Hotbar.Press(st, 1, pistol)
+    assertEqual(action, 'equip')
+    assertEqual(st.activeSlot, 1)
+    assertEqual(st.activeName, 'Combat Pistol')
+    action = Hotbar.Press(st, 1, pistol)
+    assertEqual(action, 'holster')
+    assertEqual(st.activeSlot, 0)
+    assertEqual(st.activeName, '')
+
+    action = Hotbar.Press(st, 2, cuffs)
+    assertEqual(action, 'hold')
+    assertEqual(st.activeSlot, 2)
+    action = Hotbar.Press(st, 3, pistol)
+    assertEqual(action, 'equip')
+    assertEqual(st.activeSlot, 3)
+    action = Hotbar.Press(st, 3, pistol)
+    assertEqual(action, 'holster')
+    action = Hotbar.Press(st, 2, cuffs)
+    assertEqual(action, 'hold')
+    action = Hotbar.Press(st, 2, cuffs)
+    assertEqual(action, 'stow')
+    assertEqual(st.activeSlot, 0)
+end)
+
+test('live player inventory survives persist so later armory takes stick', function()
+    Config.SaveToDisk = false
+    SaveResourceFile = SaveResourceFile or function() return true end
+    LoadResourceFile = LoadResourceFile or function() return nil end
+    GetCurrentResourceName = GetCurrentResourceName or function() return 'DELIB_Inventory' end
+    loadRoot('server/store.lua')
+    local Store = DelibInventory.Store
+    Store.Load()
+    local rec = Store.GetPlayer(7)
+    local live = rec.inventory
+    live:Add('Handcuffs', 1, 'tool', 0.3, 'armory', { issued = 'armory' })
+    Store.PersistPlayer(7)
+    local rec2 = Store.GetPlayer(7)
+    assertTrue(rec2.inventory == live, 'persist must keep the live inventory object')
+    rec2.inventory:Add('Medkit', 1, 'medical', 1.0, 'armory', { issued = 'armory' })
+    Store.PersistPlayer(7)
+    assertEqual(Store.GetPlayer(7).inventory:CountOf('Handcuffs'), 1)
+    assertEqual(Store.GetPlayer(7).inventory:CountOf('Medkit'), 1)
+    local encoded = Store.Serialize()
+    assertTrue(encoded.players['src:7'] ~= nil or encoded.players[Store.PlayerKey(7)] ~= nil)
+end)
+
+test('every armory catalog item maps to a real PNG or a deliberate fallback', function()
+    local missing = {}
+    for i = 1, #Gear.Catalog do
+        local g = Gear.Catalog[i]
+        local icon = DelibInventory.Items.IconFor(g.name, g.extra and g.extra.icon)
+        if g.name == 'Spike Strip' then
+            assertTrue(icon == nil, 'Spike Strip has no bundled PNG')
+        else
+            assertTrue(icon ~= nil and DelibInventory.Items.HasPng(icon), g.name .. ' -> ' .. tostring(icon))
+        end
+        if g.name ~= 'Spike Strip' and not icon then
+            missing[#missing + 1] = g.name
+        end
+    end
+    assertEqual(#missing, 0)
+    assertEqual(DelibInventory.Items.IconFor('Combat Pistol', nil), 'duty_pistol')
+    assertEqual(DelibInventory.Items.IconFor('Pump Shotgun', nil), 'pump_shotgun')
+    assertEqual(DelibInventory.Items.IconFor('Body Armor', nil), 'body_armor')
+    assertEqual(DelibInventory.Icons.Pick('Medkit', nil), 'first_aid_kit')
 end)
 
 print(('=== DELIB_Inventory v1.0.0 Tests: %d passed, %d failed ==='):format(passed, failed))

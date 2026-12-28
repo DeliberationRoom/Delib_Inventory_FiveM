@@ -23,20 +23,52 @@ end
 
 Weapons.HashOf = hashOf
 
+local function unsignedHash(h)
+    h = tonumber(h) or 0
+    if h < 0 then
+        h = h + 4294967296
+    end
+    return h
+end
+
+function Weapons.SameHash(a, b)
+    return unsignedHash(a) ~= 0 and unsignedHash(a) == unsignedHash(b)
+end
+
+function Weapons.Holster()
+    local ped = PlayerPedId()
+    SetCurrentPedWeapon(ped, GetHashKey('WEAPON_UNARMED'), true)
+    return 'Holstered', false
+end
+
+function Weapons.IsHolding(dict)
+    local h = hashOf(dict and (dict.meta or dict) or dict)
+    if h == 0 and dict then
+        h = hashOf(dict)
+    end
+    if h == 0 then
+        return false
+    end
+    return Weapons.SameHash(GetSelectedPedWeapon(PlayerPedId()), h)
+end
+
 function Weapons.Toggle(dict)
     local ped = PlayerPedId()
     local h = hashOf(dict)
+    if h == 0 and dict and dict.meta then
+        h = hashOf(dict.meta)
+    end
     local name = dict.name or 'weapon'
     if h == 0 then
         return name .. ' is not a usable weapon', true
     end
-    DelibInventory.Tools.Clear(true)
+    DelibInventory.ToolsClient.Clear(true)
     local instant = IsPedInAnyVehicle(ped, false)
-    if GetSelectedPedWeapon(ped) == h then
-        SetCurrentPedWeapon(ped, DelibInventory.UnarmedHash, instant)
+    if Weapons.SameHash(GetSelectedPedWeapon(ped), h) then
+        SetCurrentPedWeapon(ped, GetHashKey('WEAPON_UNARMED'), true)
         return 'Holstered ' .. name, false
     end
-    local ammo = tonumber(dict.ammo) or 0
+    local ammo = tonumber(dict.ammo or (dict.meta and dict.meta.ammo)) or 0
     if not HasPedGotWeapon(ped, h, false) then
         GiveWeaponToPed(ped, h, ammo, false, false)
     end
@@ -45,7 +77,9 @@ function Weapons.Toggle(dict)
     return 'Equipped ' .. name, false
 end
 
-local wheelControls = { 12, 13, 14, 15, 16, 17, 37, 99, 100, 261, 262 }
+-- 157-165 are GTA weapon-select keys. Hotbar 1-5 share those keys, so they must
+-- be blocked or a second press holsters and the game immediately re-draws the gun.
+local wheelControls = { 12, 13, 14, 15, 16, 17, 37, 99, 100, 157, 158, 159, 160, 161, 162, 163, 164, 165, 261, 262 }
 
 function Weapons.DisableWheelThisFrame()
     if not Config.ReplaceWeaponWheel then

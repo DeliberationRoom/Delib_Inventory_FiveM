@@ -59,12 +59,59 @@ function Store.MarkDirty()
     saveAt = nowMs() + (Config.SaveDebounceMs or 1500)
 end
 
+local function encodePlayerRecord(rec)
+    if type(rec) ~= 'table' then
+        return rec
+    end
+    if rec._live then
+        rec.hotbar:Sync(rec.inventory)
+        return Codec.EncodePlayer(rec.inventory, rec.hotbar)
+    end
+    return rec
+end
+
+local function encodeVehicleRecord(rec)
+    if type(rec) ~= 'table' then
+        return rec
+    end
+    if rec._live and rec.inventory then
+        if rec.inventory:UsedSlots() == 0 then
+            return nil
+        end
+        return Codec.EncodeInventory(rec.inventory)
+    end
+    return rec
+end
+
+--- Disk snapshot of live inventories. Never replaces the in-memory objects that
+--- open sessions still point at (that swap made every armory take after the first fail).
+function Store.Serialize()
+    local out = Codec.EmptyStore()
+    out.version = data.version or 1
+    for key, rec in pairs(data.players) do
+        out.players[key] = encodePlayerRecord(rec)
+    end
+    for key, rec in pairs(data.trunks) do
+        local encoded = encodeVehicleRecord(rec)
+        if encoded ~= nil then
+            out.trunks[key] = encoded
+        end
+    end
+    for key, rec in pairs(data.gloveboxes) do
+        local encoded = encodeVehicleRecord(rec)
+        if encoded ~= nil then
+            out.gloveboxes[key] = encoded
+        end
+    end
+    return out
+end
+
 function Store.SaveNow()
     if not Config.SaveToDisk then
         dirty = false
         return true
     end
-    local encoded = Json.encodeNative(data)
+    local encoded = Json.encodeNative(Store.Serialize())
     local ok = SaveResourceFile(GetCurrentResourceName(), Config.StoreFile, encoded, -1)
     dirty = false
     return ok and true or false
@@ -120,14 +167,12 @@ function Store.GetPlayer(src)
 end
 
 function Store.PersistPlayer(src)
-    local rec, key = ensurePlayer(src)
+    local rec = ensurePlayer(src)
     rec.hotbar:Sync(rec.inventory)
-    data.players[key] = Codec.EncodePlayer(rec.inventory, rec.hotbar)
-    data.players[key]._live = nil
-    -- keep live objects after encode by reloading live cache
-    local liveInv, liveHot = Codec.DecodePlayer(data.players[key], Config.PlayerColumns, Config.PlayerRows, Config.MaxWeight, Config.MaxStack)
-    data.players[key] = { _live = true, inventory = liveInv, hotbar = liveHot }
+    -- Keep the live inventory/hotbar objects. Encoding into a new table used to
+    -- replace them, leaving session.core.playerInv pointing at a stale copy.
     Store.MarkDirty()
+    return rec
 end
 
 local function findByPlate(bucket, plate)
@@ -215,10 +260,7 @@ function Store.PersistVehicle(kind, key, inv)
     if inv:UsedSlots() == 0 then
         bucket[key] = nil
     else
-        bucket[key] = Codec.EncodeInventory(inv)
         bucket[key] = { _live = true, inventory = inv }
-        -- store encoded copy separately
-        bucket[key]._encoded = Codec.EncodeInventory(inv)
     end
     Store.MarkDirty()
 end
@@ -236,37 +278,7 @@ function Store.ClearSession(src)
 end
 
 function Store.FlushAll()
-    for key, rec in pairs(data.players) do
-        if type(rec) == 'table' and rec._live then
-            rec.hotbar:Sync(rec.inventory)
-            data.players[key] = Codec.EncodePlayer(rec.inventory, rec.hotbar)
-        end
-    end
-    for key, rec in pairs(data.trunks) do
-        if type(rec) == 'table' and rec._live then
-            if rec.inventory:UsedSlots() == 0 then
-                data.trunks[key] = nil
-            else
-                data.trunks[key] = Codec.EncodeInventory(rec.inventory)
-            end
-        end
-    end
-    for key, rec in pairs(data.gloveboxes) do
-        if type(rec) == 'table' and rec._live then
-            if rec.inventory:UsedSlots() == 0 then
-                data.gloveboxes[key] = nil
-            else
-                data.gloveboxes[key] = Codec.EncodeInventory(rec.inventory)
-            end
-        end
-    end
     Store.SaveNow()
-    -- restore live caches for online use
-    Store.LoadLiveAfterFlush()
-end
-
-function Store.LoadLiveAfterFlush()
-    -- After flush, encoded tables replace live objects. Next GetPlayer/GetTrunk rehydrates.
 end
 
 function Store.SnapshotFor(src, session)

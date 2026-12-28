@@ -33,12 +33,20 @@ end
 
 function ToolsClient.Clear(silent)
     if state:Clear() then
-        if not silent then
-            raise('')
-        else
-            raise('')
-        end
+        raise('')
+    elseif not silent then
+        raise('')
     end
+end
+
+function ToolsClient.Stow()
+    local name = state:ActiveName()
+    if name == '' then
+        return false
+    end
+    state:Clear()
+    raise('')
+    return true
 end
 
 function ToolsClient.Toggle(name)
@@ -183,4 +191,35 @@ end
 
 RegisterNetEvent('delib_inventory:client:useItem', function(dict, panel, slot)
     ToolsClient.Use(dict, panel, slot)
+    if DelibInventory.HotbarHud and DelibInventory.HotbarHud.NoteUsed then
+        -- Hotbar presses resolve to a player slot; mark the matching assigned hotbar slot active.
+        local snap = DelibInventory.Nui.Snapshot()
+        if snap and snap.hotbar and dict and dict.name then
+            for i = 1, 5 do
+                local entry = snap.hotbar[i] or snap.hotbar[tostring(i)]
+                if entry and entry.item and tostring(entry.item.name):lower() == tostring(dict.name):lower() then
+                    local holdingWeapon = dict.use == 'weapon' or (dict.weaponHash and dict.weaponHash ~= '')
+                    local holdingTool = DelibInventory.Tools.IsHoldTool(dict.name)
+                    if holdingWeapon and DelibInventory.Weapons.IsHolding(dict) then
+                        DelibInventory.HotbarHud.NoteUsed(dict, i)
+                    elseif holdingWeapon then
+                        DelibInventory.HotbarHud.ClearActive()
+                    elseif holdingTool and DelibInventory.ToolsClient.IsActive(dict.name) then
+                        DelibInventory.HotbarHud.NoteUsed(dict, i)
+                    elseif holdingTool then
+                        DelibInventory.HotbarHud.ClearActive()
+                    end
+                    break
+                end
+            end
+        end
+    end
+    local snap = DelibInventory.Nui.Snapshot()
+    if snap then
+        if DelibInventory.Nui.IsOpen() then
+            DelibInventory.Nui.Update(snap)
+        else
+            DelibInventory.HotbarHud.Push(snap, true)
+        end
+    end
 end)

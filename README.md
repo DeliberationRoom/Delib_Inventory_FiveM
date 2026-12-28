@@ -47,7 +47,7 @@ Edit `config.lua` or override with replicated ConVars (`setr`):
 | Config | Default |
 | --- | --- |
 | `OpenKey` | `I` |
-| `AccentColor` | `#38bdf8` |
+| `AccentColor` | `#3AB0E0` |
 | `MaxWeight` | `30.0` |
 | `TrunkMaxWeight` | `60.0` |
 | `GloveboxMaxWeight` | `8.0` |
@@ -78,6 +78,8 @@ luac5.4 -p config.lua fxmanifest.lua shared/*.lua client/*.lua server/*.lua test
 lua5.4 tests/run_tests.lua
 node --check html/app.js
 node --check html/icons.js
+
+Item icons are the LSPDFR `DELIB_Inventory` 128x128 PNGs in `html/assets/icons/`.
 ```
 
 Open `html/index.html?mode=trunk` (or `armory`, `glovebox`, `player`) in a browser to preview the NUI.

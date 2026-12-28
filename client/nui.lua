@@ -25,20 +25,27 @@ local function send(action, payload)
     })
 end
 
+local function decorate(data)
+    if DelibInventory.HotbarHud and DelibInventory.HotbarHud.Decorate then
+        return DelibInventory.HotbarHud.Decorate(data)
+    end
+    return data
+end
+
 function Nui.Open(data)
-    snapshot = data
+    snapshot = decorate(data)
     open = true
     SetNuiFocus(true, true)
     SetNuiFocusKeepInput(false)
-    send('open', data)
+    send('open', snapshot)
 end
 
 function Nui.Update(data)
-    snapshot = data
+    snapshot = decorate(data)
     if open then
-        send('update', data)
+        send('update', snapshot)
     else
-        send('hotbar', data)
+        send('hotbar', snapshot)
     end
 end
 
