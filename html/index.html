@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>DELIB Inventory</title>
+    <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+    <div id="app" class="hidden">
+        <div class="stage">
+            <section class="panel" id="player-panel">
+                <header class="panel-head">
+                    <div>
+                        <div class="eyebrow">Officer</div>
+                        <h1 id="player-title">INVENTORY</h1>
+                        <div class="sub" id="player-sub">0.0 / 30 kg</div>
+                    </div>
+                    <button class="close-btn" id="close-btn" type="button">Close</button>
+                </header>
+                <div class="weight">
+                    <div class="weight-bar" id="player-weight"><span></span></div>
+                </div>
+                <div class="grid" id="player-grid"></div>
+            </section>
+
+            <section class="panel hidden" id="other-panel">
+                <header class="panel-head">
+                    <div>
+                        <div class="eyebrow" id="other-eyebrow">Storage</div>
+                        <h1 id="other-title">TRUNK</h1>
+                        <div class="sub" id="other-sub"></div>
+                    </div>
+                    <div class="armory-actions hidden" id="armory-actions">
+                        <button type="button" id="std-btn">Standard Issue</button>
+                        <button type="button" id="ret-btn">Return Gear</button>
+                    </div>
+                </header>
+                <div class="tabs hidden" id="armory-tabs"></div>
+                <div class="weight" id="other-weight-wrap">
+                    <div class="weight-bar" id="other-weight"><span></span></div>
+                </div>
+                <div class="grid" id="other-grid"></div>
+            </section>
+        </div>
+        <div class="legend">
+            Drag move/stack/swap · Shift+click quick-move · Ctrl+drag split half · Right-click menu · Esc / Backspace close
+        </div>
+    </div>
+
+    <div id="hotbar" class="hotbar hidden"></div>
+    <div id="tooltip" class="tooltip hidden"></div>
+    <div id="menu" class="menu hidden"></div>
+    <div id="drag-ghost" class="drag-ghost hidden"></div>
+
+    <script src="icons.js"></script>
+    <script src="app.js"></script>
+</body>
+</html>

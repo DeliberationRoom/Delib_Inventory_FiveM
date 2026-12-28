@@ -1,1 +1,83 @@
-# Delib_Inventory_FiveM
+# DELIB Inventory (FiveM)
+
+Standalone OX-style police inventory for FiveM, ported from Hanson's LSPDFR `DELIB_Inventory` mod.
+
+Player grid, vehicle trunk, glovebox, 5-slot hotbar, Mission Row armory, hold tools, and a public `InventoryApi`. Zero framework dependencies: no ESX, QBCore, `ox_lib`, `ox_target`, or `oxmysql`.
+
+The full export, event, and config contract lives in [`docs/API_CONTRACT.md`](docs/API_CONTRACT.md).
+
+## Installation
+
+1. Place this folder in the FiveM server `resources/` directory. The resource name can be `DELIB_Inventory` or `delib_inventory`.
+2. Add it to `server.cfg`:
+
+```cfg
+ensure DELIB_Inventory
+```
+
+3. Optional: start `DELIB_Core`, `DELIB_Interactions` / `Delib_Interact_FiveM`, and `DELIB_Notifications` / `Delib_Notifications_FiveM` if you want duty checks, world points, and toast notifications. The resource works 100% standalone when those are absent.
+
+## Using it
+
+- **Open / close:** `I` (`RegisterKeyMapping`). Esc, Backspace, the Close button, or right-clicking outside the panels closes it and releases NUI focus.
+- Stand behind a vehicle on foot to open the **trunk** (`60 kg`, keyed by plate+model).
+- Sit in a vehicle and press `I` to open the **glovebox** (`8 kg`, 3x2).
+- Stand at the Mission Row PD armory (`453.1, -980.1, 30.69`) or use `/delib_armory` to open the **Armory**.
+- **Drag** to move, stack, or swap. **Shift+click** quick-moves. **Ctrl+drag** takes half a stack. **Right-click** for Use / Inspect / Split / Transfer / Hotbar 1-5 / Drop.
+- Hotbar keys **1-5** use the assigned item while on foot.
+
+## Hotbar and weapons
+
+Five slots sit along the bottom of the screen while on foot. Drag an item onto a slot, or assign it from the right-click menu. Right-click a slot or drag it off to clear it. Slots reference the item, so moving or consuming it updates or empties the slot.
+
+Weapons are inventory items (`category = weapon`, meta `weaponHash`, `ammo`). A hotbar press or Use equips the weapon; pressing again holsters it. Ammo is tracked on the item. Removing a weapon item removes it from the ped. With `ReplaceWeaponWheel = true` the GTA weapon wheel and next/prev weapon controls are disabled on foot. Driving controls are never touched. Issued weapons fill the first free hotbar slot.
+
+Hold tools (Fingerprint Kit, Evidence Bags, Slim Jim, Pry Bar, Halligan Bar, Traffic Cones, Road Flares, Binoculars, Camera, Speed Radar Gun, Body Camera, Zip Ties, Handcuffs) go in hand with Use or the hotbar. The slot glows and shows **IN HAND**. Using the tool again, drawing a weapon, or losing the item puts it away and fires `OnActiveChanged`.
+
+Items with an `evidenceId` never stack. `caseNumber`, `evidenceId`, `stage`, `source`, and custom `meta` are preserved.
+
+## Persistence
+
+The server owns every player inventory, hotbar, trunk, and glovebox. Moves, splits, drops, and armory take/return are validated server-side and saved to `data/inventory_store.json` with a short debounce.
+
+## Configuration
+
+Edit `config.lua` or override with replicated ConVars (`setr`):
+
+| Config | Default |
+| --- | --- |
+| `OpenKey` | `I` |
+| `AccentColor` | `#38bdf8` |
+| `MaxWeight` | `30.0` |
+| `TrunkMaxWeight` | `60.0` |
+| `GloveboxMaxWeight` | `8.0` |
+| `PlayerRows` | `5` |
+| `ReplaceWeaponWheel` | `true` |
+| `ArmoryRadius` | `2.5` |
+| `RequireDutyForArmory` | `false` |
+| `DevCommands` | `true` |
+
+Keybinds use letter or number keys only.
+
+## Developer commands
+
+When `Config.DevCommands = true`:
+
+```
+/delib_inventory
+/delib_armory
+/delib_inv_give Handcuffs 2
+```
+
+## Tests
+
+From the resource root:
+
+```bash
+luac5.4 -p config.lua fxmanifest.lua shared/*.lua client/*.lua server/*.lua tests/*.lua
+lua5.4 tests/run_tests.lua
+node --check html/app.js
+node --check html/icons.js
+```
+
+Open `html/index.html?mode=trunk` (or `armory`, `glovebox`, `player`) in a browser to preview the NUI.

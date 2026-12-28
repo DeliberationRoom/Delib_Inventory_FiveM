@@ -1,0 +1,334 @@
+-- Standalone Lua 5.4 test runner for DELIB_Inventory v1.0.0
+
+local function scriptDir()
+    local src = debug.getinfo(1, 'S').source
+    if src:sub(1, 1) == '@' then
+        src = src:sub(2)
+    end
+    return src:match('^(.*)[/\\]') or '.'
+end
+
+local root = scriptDir() .. '/..'
+local function loadRoot(rel)
+    dofile(root .. '/' .. rel)
+end
+
+loadRoot('config.lua')
+loadRoot('shared/constants.lua')
+loadRoot('shared/json.lua')
+loadRoot('shared/categories.lua')
+loadRoot('shared/item.lua')
+loadRoot('shared/inventory.lua')
+loadRoot('shared/session.lua')
+loadRoot('shared/hotbar.lua')
+loadRoot('shared/gear.lua')
+loadRoot('shared/actions.lua')
+loadRoot('shared/tools.lua')
+loadRoot('shared/icons.lua')
+loadRoot('shared/keys.lua')
+loadRoot('shared/vehicle.lua')
+loadRoot('shared/uistyle.lua')
+loadRoot('shared/codec.lua')
+
+local passed, failed = 0, 0
+local failures = {}
+
+local function assertEqual(actual, expected, msg)
+    if actual ~= expected then
+        error(('%s (expected %s, got %s)'):format(msg or 'assertEqual failed', tostring(expected), tostring(actual)), 2)
+    end
+end
+
+local function assertTrue(cond, msg)
+    if not cond then
+        error(msg or 'assertTrue failed', 2)
+    end
+end
+
+local function assertNear(actual, expected, msg)
+    if math.abs((actual or 0) - (expected or 0)) > 0.001 then
+        error(('%s (expected %s, got %s)'):format(msg or 'assertNear failed', tostring(expected), tostring(actual)), 2)
+    end
+end
+
+local function test(name, fn)
+    local ok, err = xpcall(fn, debug.traceback)
+    if ok then
+        passed = passed + 1
+        print('[PASS] ' .. name)
+    else
+        failed = failed + 1
+        failures[#failures + 1] = name
+        print('[FAIL] ' .. name .. '\n' .. tostring(err))
+    end
+end
+
+local Inventory = DelibInventory.Inventory
+local Item = DelibInventory.Item
+local Session = DelibInventory.Session
+local Hotbar = DelibInventory.Hotbar
+local Gear = DelibInventory.Gear
+local Tools = DelibInventory.Tools
+local Codec = DelibInventory.Codec
+local Json = DelibInventory.Json
+
+test('grid placement fills empty slots and stacks matching items', function()
+    local inv = Inventory.New(5, 5, 0, 10)
+    assertEqual(inv:Add('Bandage', 4, 'medical', -1, 'test', nil), 0)
+    assertEqual(inv:Add('Bandage', 5, 'medical', -1, 'test', nil), 0)
+    assertEqual(inv:UsedSlots(), 1)
+    assertEqual(inv:Get(1).count, 9)
+    assertEqual(inv:Add('Bandage', 4, 'medical', -1, 'test', nil), 0)
+    assertEqual(inv:UsedSlots(), 2)
+    assertEqual(inv:CountOf('Bandage'), 13)
+    local tiny = Inventory.New(2, 1, 0, 5)
+    assertEqual(tiny:Add('Coin', 20, 'misc', 0, 't', nil), 10)
+    assertEqual(tiny:CountOf('Coin'), 10)
+end)
+
+test('weight caps reject overflow', function()
+    local inv = Inventory.New(5, 5, 2.0, 50)
+    local left = inv:Add('Brick', 10, 'misc', 0.5, 't', nil)
+    assertEqual(left, 6)
+    assertEqual(inv:CountOf('Brick'), 4)
+    assertNear(inv:TotalWeight(), 2.0)
+    assertEqual(inv:Add('Brick', 1, 'misc', 0.5, 't', nil), 1)
+    local unlimited = Inventory.New(5, 5, 0, 50)
+    assertEqual(unlimited:Add('Brick', 40, 'misc', 5, 't', nil), 0)
+end)
+
+test('move merge swap and split', function()
+    local inv = Inventory.New(5, 5, 0, 20)
+    inv:Add('Water', 10, 'food', -1, 't', nil)
+    local to = inv:Split(1, 4)
+    assertTrue(to ~= nil and inv:Get(1).count == 6 and inv:Get(to).count == 4, 'split 10 into 6+4')
+    assertTrue(inv:Split(1, 6) == nil, 'cannot split whole stack')
+    assertTrue(inv:MoveWithin(to, 7) and inv:Get(7) ~= nil and inv:Get(to) == nil, 'move to empty')
+    assertTrue(inv:MoveWithin(7, 1) and inv:Get(1).count == 10 and inv:Get(7) == nil, 'merge matching')
+end)
+
+test('half split uses floor half', function()
+    local inv = Inventory.New(5, 5, 0, 20)
+    inv:Add('Flares', 5, 'tool', 0.2, 't', nil)
+    local session = Session.New(inv, nil)
+    assertTrue(Session.SplitHalf(session, 'player', 1))
+    assertEqual(inv:Get(1).count, 3)
+    local found = false
+    for i = 1, inv.slotCount do
+        if inv:Get(i) and inv:Get(i).count == 2 then
+            found = true
+        end
+    end
+    assertTrue(found, 'half of 5 is 2')
+end)
+
+test('evidence items never stack and keep metadata', function()
+    local inv = Inventory.New(5, 5, 0, 20)
+    inv:Add('Casing', 1, 'evidence', -1, 'scene', { evidenceId = 'EV1', caseNumber = 'C-9', stage = 'bagged', custom = 'print' })
+    inv:Add('Casing', 1, 'evidence', -1, 'scene', { evidenceId = 'EV2' })
+    assertEqual(inv:UsedSlots(), 2)
+    local slot = inv:FindEvidence('EV1')
+    assertTrue(slot ~= nil)
+    assertEqual(inv:Get(slot).caseNumber, 'C-9')
+    assertEqual(inv:Get(slot).stage, 'bagged')
+    assertEqual(inv:Get(slot).meta.custom, 'print')
+    assertEqual(Item.ToDictionary(inv:Get(slot)).evidenceId, 'EV1')
+    assertTrue(not Item.CanStackWith(inv:Get(1), inv:Get(2)))
+end)
+
+test('cross-container transfers, swaps, and weight blocks', function()
+    local p = Inventory.New(5, 5, 0, 20)
+    local t = Inventory.New(5, 4, 0, 20)
+    local s = Session.New(p, t, 'trunk')
+    p:Add('Cone', 6, 'tool', -1, 't', nil)
+    local r = Session.Move(s, 'player', 1, 'trunk', 3, 6)
+    assertEqual(r.moved, 6)
+    assertEqual(p:UsedSlots(), 0)
+    assertEqual(t:Get(3).count, 6)
+    assertEqual(r.events[1].from, 'player')
+    assertEqual(r.events[1].to, 'trunk')
+    r = Session.Move(s, 'trunk', 3, 'player', 1, 2)
+    assertEqual(r.moved, 2)
+    assertEqual(t:Get(3).count, 4)
+    assertEqual(p:Get(1).count, 2)
+
+    p:Add('Flare', 1, 'tool', -1, 't', nil)
+    t:Add('Rope', 1, 'tool', -1, 't', nil)
+    local fs, rs
+    for i = 1, p.slotCount do if p:Get(i) and p:Get(i).name == 'Flare' then fs = i end end
+    for i = 1, t.slotCount do if t:Get(i) and t:Get(i).name == 'Rope' then rs = i end end
+    r = Session.Move(s, 'player', fs, 'trunk', rs, 1)
+    assertEqual(p:Get(fs).name, 'Rope')
+    assertEqual(t:Get(rs).name, 'Flare')
+
+    local q = Session.New(Inventory.New(5, 5, 0, 20), Inventory.New(5, 4, 0, 20), 'trunk')
+    q.playerInv:Add('Water', 3, 'food', -1, 't', nil)
+    r = Session.QuickMove(q, 'player', 1)
+    assertEqual(r.moved, 3)
+    assertEqual(q.otherInv:CountOf('Water'), 3)
+
+    local heavy = Session.New(Inventory.New(5, 5, 0, 20), Inventory.New(5, 4, 1, 20), 'trunk')
+    heavy.playerInv:Add('Anvil', 1, 'tool', 5, 't', nil)
+    r = Session.Move(heavy, 'player', 1, 'trunk', 1, 1)
+    assertEqual(r.moved, 0)
+    assertEqual(heavy.playerInv:CountOf('Anvil'), 1)
+end)
+
+test('drop reports a world transfer', function()
+    local d = Session.New(Inventory.New(5, 5, 0, 20), nil)
+    d.playerInv:Add('Junk', 2, 'misc', -1, 't', nil)
+    local r = Session.Drop(d, 'player', 1, 2)
+    assertEqual(d.playerInv:UsedSlots(), 0)
+    assertEqual(r.events[1].to, 'world')
+end)
+
+test('hotbar dynamic refs update and clear', function()
+    local inv = Inventory.New(5, 5, 0, 20)
+    inv:Add('Bandage', 5, 'medical', -1, 't', nil)
+    inv:Add('Flare', 2, 'tool', -1, 't', nil)
+    inv:Add('Casing', 1, 'evidence', -1, 't', { evidenceId = 'EV1' })
+    local hb = Hotbar.New()
+    assertTrue(hb:Assign(1, inv:Get(1)))
+    assertTrue(hb:Assign(4, inv:Get(1)) and not hb:IsAssigned(1) and hb:IsAssigned(4))
+    hb:Assign(2, inv:Get(2))
+    hb:Assign(3, inv:Get(3))
+    assertEqual(hb:Resolve(3, inv).evidenceId, 'EV1')
+    assertEqual(hb:CountOf(4, inv), 5)
+    inv:Add('Bandage', 20, 'medical', -1, 't', nil)
+    assertEqual(hb:CountOf(4, inv), 25)
+    inv:RemoveByName('Bandage', 25)
+    assertEqual(hb:Sync(inv), 1)
+    assertTrue(not hb:IsAssigned(4))
+    inv:Take(inv:FindEvidence('EV1'), 1)
+    hb:Sync(inv)
+    assertTrue(not hb:IsAssigned(3))
+    assertTrue(hb:Swap(2, 5) and hb:IsAssigned(5) and not hb:IsAssigned(2))
+    hb:Clear(5)
+    assertTrue(not hb:IsAssigned(5))
+    local back = Hotbar.Deserialize(hb:Serialize())
+    assertEqual(back:KeyAt(3), hb:KeyAt(3))
+end)
+
+test('issued weapons auto-fill first free hotbar slot', function()
+    local inv = Inventory.New(5, 5, 0, 10)
+    inv:Add('Pistol', 1, 'weapon', 1, 'test', { weaponHash = '1' })
+    inv:Add('Medkit', 1, 'medical', 1, 'test', nil)
+    local hb = Hotbar.New()
+    assertEqual(hb:AutoAssign(inv:Get(1)), 1)
+    assertEqual(hb:AutoAssign(inv:Get(2)), 2)
+    assertEqual(hb:AutoAssign(inv:Get(1)), 1)
+end)
+
+test('active hold tools toggle and clear', function()
+    assertTrue(not Tools.IsHoldTool('Pistol'))
+    assertTrue(Tools.IsHoldTool('slim jim'))
+    assertTrue(Tools.IsHoldTool('Handcuffs'))
+    local st = Tools.NewState()
+    assertEqual(st:ActiveName(), '')
+    local changed, now = st:Toggle('Slim Jim')
+    assertTrue(changed and now and st:IsActive('slim jim'))
+    changed, now = st:Toggle('Pry Bar')
+    assertTrue(now and st:IsActive('Pry Bar') and not st:IsActive('Slim Jim'))
+    changed, now = st:Toggle('Pry Bar')
+    assertTrue(changed and not now and st:ActiveName() == '')
+    st:Toggle('Camera')
+    assertTrue(st:Clear() and not st:Clear())
+end)
+
+test('armory standard issue and return gear', function()
+    local cat = Gear.Parse(Gear.DefaultLines())
+    local tabs = Gear.Tabs(cat)
+    assertEqual(#tabs, 5)
+    assertEqual(tabs[1], 'Weapons')
+    assertEqual(tabs[5], 'Armor/Ammo')
+    local inv = Inventory.New(5, 5, 0, 99)
+    local pistol = Gear.Find(cat, 'Combat Pistol')
+    Gear.Issue(inv, pistol, 1)
+    Gear.Issue(inv, pistol, 1)
+    assertEqual(inv:UsedSlots(), 2)
+    inv:Clear()
+    local missed = {}
+    local done = Gear.StandardIssue(inv, cat, missed)
+    local function has(list, name)
+        for i = 1, #list do if list[i] == name then return true end end
+        return false
+    end
+    assertTrue(has(done, 'Combat Pistol') and has(done, 'Body Armor') and has(done, 'Medkit'))
+    assertTrue(not has(done, 'Carbine Rifle'))
+    assertEqual(#missed, 0)
+    assertEqual(inv:CountOf('Evidence Bags'), 5)
+    assertEqual(inv:CountOf('Handcuffs'), 2)
+    assertEqual(#Gear.StandardIssue(inv, cat, nil), 0)
+    inv:RemoveByName('Medkit', 1)
+    local again = Gear.StandardIssue(inv, cat, nil)
+    assertEqual(#again, 1)
+    assertEqual(again[1], 'Medkit')
+    local tiny = Inventory.New(5, 5, 2.5, 99)
+    local skipped = {}
+    Gear.StandardIssue(tiny, cat, skipped)
+    assertTrue(tiny:TotalWeight() <= 2.5 and #skipped > 0)
+    local returned = Gear.ReturnAll(inv)
+    assertTrue(returned > 0 and inv:UsedSlots() == 0)
+    inv:Add('Own Phone', 1, 'phone', -1, 'me', nil)
+    Gear.Issue(inv, pistol, 1)
+    Gear.ReturnAll(inv)
+    assertTrue(inv:Has('Own Phone') and not inv:Has('Combat Pistol'))
+    local shelf = Inventory.New(5, 4, 0, 99)
+    Gear.FillArmory(shelf, cat, 'Weapons')
+    assertEqual(shelf:UsedSlots(), 5)
+    assertEqual(shelf:Get(1).name, 'Combat Pistol')
+end)
+
+test('glovebox is 3x2 with 8 kg cap', function()
+    local glove = Inventory.New(3, 2, 8, 99)
+    assertEqual(glove.slotCount, 6)
+    assertEqual(glove:Add('Brick', 20, 'misc', 1, 't', nil), 12)
+    assertNear(glove:TotalWeight(), 8)
+end)
+
+test('json and codec round trip inventories', function()
+    local inv = Inventory.New(5, 5, 30, 99)
+    inv:Add('Odd | name', 1, 'evidence', 0.7, 'scene', { evidenceId = 'EV|1', caseNumber = 'C;9', note = 'a=b' })
+    inv:Add('Water', 7, 'food', -1, 'shop', nil)
+    local encoded = Codec.EncodeInventory(inv)
+    local text = Json.encode({ inventory = encoded })
+    local decoded = Json.decode(text)
+    local back = Codec.DecodeInventory(decoded.inventory, 5, 5, 30, 99)
+    assertEqual(back:UsedSlots(), 2)
+    local slot = back:FindEvidence('EV|1')
+    assertTrue(slot ~= nil)
+    assertEqual(back:Get(slot).caseNumber, 'C;9')
+    assertEqual(back:CountOf('Water'), 7)
+end)
+
+test('keys reject OEM symbols and vehicle helpers work', function()
+    assertTrue(DelibInventory.Keys.IsLetterOrNumber('I'))
+    assertTrue(DelibInventory.Keys.IsLetterOrNumber('1'))
+    assertTrue(not DelibInventory.Keys.IsLetterOrNumber('-'))
+    assertEqual(DelibInventory.Keys.Normalize('OEM_PLUS', 'I'), 'I')
+    assertTrue(DelibInventory.Vehicle.IsBehind(0, -3.2, 2, 5))
+    assertTrue(not DelibInventory.Vehicle.IsBehind(0, 3, 2, 5))
+    assertTrue(DelibInventory.Vehicle.KeyMatchesPlate(DelibInventory.Vehicle.TrunkKey('police', '12ABC345'), '12abc345'))
+end)
+
+test('icon aliases and default police gear keys exist', function()
+    assertEqual(DelibInventory.Icons.Normalize('  Slim Jim '), 'slim_jim')
+    local c = DelibInventory.Icons.Candidates('Medkit', nil)
+    assertEqual(c[2], 'first_aid_kit')
+    assertTrue(DelibInventory.DefaultIcons.duty_pistol)
+    assertTrue(DelibInventory.DefaultIcons.fingerprint_kit)
+    assertTrue(DelibInventory.DefaultIcons.camera)
+end)
+
+test('weight bar states and accent parse', function()
+    local ok, r, g, b = DelibInventory.UiStyle.TryParseColor('#38bdf8')
+    assertTrue(ok and r == 0x38 and g == 0xbd and b == 0xf8)
+    assertEqual(DelibInventory.UiStyle.WeightStateOf(10, 100), 0)
+    assertEqual(DelibInventory.UiStyle.WeightStateOf(80, 100), 1)
+    assertEqual(DelibInventory.UiStyle.WeightStateOf(99, 100), 2)
+end)
+
+print(('=== DELIB_Inventory v1.0.0 Tests: %d passed, %d failed ==='):format(passed, failed))
+if failed > 0 then
+    os.exit(1)
+end
