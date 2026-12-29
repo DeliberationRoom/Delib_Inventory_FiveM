@@ -4,7 +4,6 @@ local Store = {}
 DelibInventory.Store = Store
 
 local Inventory = DelibInventory.Inventory
-local Hotbar = DelibInventory.Hotbar
 local Codec = DelibInventory.Codec
 local Json = DelibInventory.Json
 local Vehicle = DelibInventory.Vehicle
@@ -40,10 +39,6 @@ end
 
 function Store.PlayerKey(src)
     return playerKey(src)
-end
-
-local function newPlayerInv()
-    return Inventory.New(Config.PlayerColumns, Config.PlayerRows, Config.MaxWeight, Config.MaxStack)
 end
 
 local function newTrunkInv()

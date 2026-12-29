@@ -4,8 +4,6 @@ local Store = DelibInventory.Store
 local Session = DelibInventory.Session
 local Gear = DelibInventory.Gear
 local Item = DelibInventory.Item
-local Actions = DelibInventory.Actions
-local Tools = DelibInventory.Tools
 
 local transferHandlers = {}
 local useHandlers = {}
@@ -108,13 +106,6 @@ end
 
 function DelibInventory.RegisterTransferHandler(fn)
     transferHandlers[#transferHandlers + 1] = fn
-end
-
-local function otherPanelName(session)
-    if not session then
-        return Session.Trunk
-    end
-    return session.otherPanel or Session.Trunk
 end
 
 local function makeSession(src, payload)
