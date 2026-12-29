@@ -21,22 +21,8 @@ local function playerCoords(src)
     return GetEntityCoords(ped)
 end
 
-local function resourceStarted(names)
-    for i = 1, #names do
-        if GetResourceState(names[i]) == 'started' then
-            return names[i]
-        end
-    end
-    return nil
-end
-
 local function coreName()
-    return resourceStarted({
-        Config.CoreResourceName,
-        'DELIB_Core',
-        'Delib_Core',
-        'delib_core',
-    })
+    return DelibInventory.Resources.Core()
 end
 
 local function isOnDuty(src)

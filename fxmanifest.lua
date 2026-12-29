@@ -11,6 +11,7 @@ ui_page 'html/index.html'
 
 shared_scripts {
     'config.lua',
+    'shared/resources.lua',
     'shared/constants.lua',
     'shared/json.lua',
     'shared/categories.lua',
