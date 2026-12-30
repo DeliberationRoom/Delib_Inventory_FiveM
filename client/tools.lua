@@ -138,11 +138,8 @@ end
 
 function ToolsClient.Use(dict, panel, slot)
     dict = dict or {}
-    local use = dict.use or ''
+    local use = DelibInventory.Actions.ResolveUse(dict)
     local name = dict.name or ''
-    if use == '' and DelibInventory.Tools.IsHoldTool(name) then
-        use = 'holdtool'
-    end
     if use == '' then
         DelibInventory.Notify.Send('Inventory', name .. " can't be used", 'warning')
         return
@@ -171,6 +168,10 @@ function ToolsClient.Use(dict, panel, slot)
     elseif use == 'tablet' then
         DelibInventory.Nui.Close()
         message = 'Tablet opening'
+    elseif use == 'radio' then
+        -- Handheld radio: DELIB_Radio listens to delib_inventory:client:useItem.
+        -- Succeed with no toast so inventory/hotbar use never warns "can't be used".
+        message = nil
     else
         message, declined = name .. ' is carried gear', true
     end
