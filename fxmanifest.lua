@@ -27,6 +27,7 @@ shared_scripts {
     'shared/keys.lua',
     'shared/holster.lua',
     'shared/vehicle.lua',
+    'shared/context.lua',
     'shared/uistyle.lua',
     'shared/codec.lua',
     'shared/access.lua',
@@ -55,6 +56,7 @@ files {
     'html/index.html',
     'html/style.css',
     'html/app.js',
+    'html/nui_guard.js',
     'html/icons.js',
     'html/assets/icons/*.png',
 }

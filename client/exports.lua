@@ -107,6 +107,14 @@ exports('Open', function()
     TriggerEvent('delib_inventory:client:requestOpen', {})
 end)
 
+exports('OpenTrunk', function(entity)
+    TriggerEvent('delib_inventory:client:requestOpen', { mode = 'trunk', preferVehicle = entity })
+end)
+
+exports('OpenGlovebox', function()
+    TriggerEvent('delib_inventory:client:requestOpen', { mode = 'glovebox' })
+end)
+
 exports('OpenArmory', function()
     TriggerEvent('delib_inventory:client:requestOpen', { mode = 'armory' })
 end)

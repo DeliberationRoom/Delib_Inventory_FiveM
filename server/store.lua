@@ -342,6 +342,8 @@ function Store.SnapshotFor(src, session)
     if session then
         snap.mode = session.mode or 'player'
         snap.storageName = session.storageName or 'trunk'
+        snap.netId = session.netId
+        snap.plate = session.plate
         if session.mode == 'ped' then
             snap.title = 'OFFICER INVENTORY'
             snap.playerEyebrow = 'Officer'

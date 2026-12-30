@@ -9,7 +9,7 @@ This document is the `v1.0.0` contract for resources that talk to `DELIB_Invento
 1. `ensure DELIB_Inventory` (or `delib_inventory`).
 2. Prefer server exports for authoritative add/remove/count operations.
 3. Client exports mirror the same names for local UI and cached reads.
-4. Optional: start `DELIB_Interactions` to get the **Collect Gear** world point and **Open Inventory** vehicle action.
+4. Optional: start `DELIB_Interactions` to get the **Collect Gear** world point plus **Open Trunk** and **Open Glovebox** vehicle actions.
 5. Optional: start `DELIB_Notifications` for toast messages.
 6. Optional: start `DELIB_Core` and set `Config.RequireDutyForArmory = true` to gate the armory on duty.
 
@@ -85,7 +85,9 @@ Player-scoped calls take a FiveM `source` as the first argument.
 | `ListTrunkItems` | `plate` | use the server export for authoritative lists |
 | `AddToVehicleGlovebox` | `plate, ...` | requests a server add |
 | `ListGloveboxItems` | `plate` | use the server export for authoritative lists |
-| `Open` | | |
+| `Open` | | opens personal inventory (`I`). Nearby cars do not redirect this. |
+| `OpenTrunk` | `entity` optional | opens the trunk of `entity` or the vehicle behind the player |
+| `OpenGlovebox` | | opens the glovebox of the vehicle the player is sitting in |
 | `OpenArmory` | | |
 | `SearchPed` | `pedNetId, pedLabel` | opens Officer Inventory + Suspect Search / Pockets |
 | `Close` | | |
@@ -120,11 +122,12 @@ Runtime detection tries the configured name plus common casing variants:
 - Notifications: `DELIB_Notifications`, `Delib_Notifications_FiveM`
 - Core: `DELIB_Core`, `Delib_Core`
 
-When Interactions is running, the inventory registers world point `DELIB_Inventory.armory` (**Collect Gear**) and vehicle action `DELIB_Inventory.open` (**Open Inventory**). Interactions **Search / Frisk** fires `delib_inventory:client:searchPed`. When Notifications is running, toasts go through `Notify`. When Core is running, `IsOfficerOnDuty` gates the armory, trunk, and ped search and fails closed if the export errors or returns false.
+When Interactions is running, the inventory registers world point `DELIB_Inventory.armory` (**Collect Gear**) and vehicle actions `DELIB_Inventory.trunk` (**Open Trunk**) and `DELIB_Inventory.glovebox` (**Open Glovebox**). The old `DELIB_Inventory.open` **Open Inventory** vehicle action is no longer registered. Interactions **Search / Frisk** fires `delib_inventory:client:searchPed`. When Notifications is running, toasts go through `Notify`. When Core is running, `IsOfficerOnDuty` gates the armory, trunk, and ped search and fails closed if the export errors or returns false. Pressing `I` still opens personal inventory while off duty.
 
 ## Controls and NUI
 
-- `I` opens or closes the inventory. While the NUI is focused, the same key is handled in `html/app.js` so `I` still toggles closed.
+- `I` opens personal inventory or closes it when already open. Nearby vehicles and being seated do not redirect `I` to a trunk or glovebox. While the NUI is focused, the same key is handled in `html/app.js` so `I` still toggles closed.
+- Trunk and glovebox open from explicit actions (`Open Trunk` / `Open Glovebox`, `/delib_trunk`, `/delib_glovebox`, or the matching exports). Closing a trunk inventory, or walking away from the vehicle, shuts the trunk lid.
 - `1`–`5` use hotbar slots on foot and in a vehicle. The compact hotbar HUD stays visible while driving.
 - Esc, Backspace, Close, or right-click outside closes the UI.
 - NUI focus is released on close and on `onResourceStop`.

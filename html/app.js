@@ -17,6 +17,12 @@
         hover: null,
         pending: false,
         lastClick: null,
+        moveGuard: (window.DelibNuiGuard && window.DelibNuiGuard.createMoveGuard)
+            ? window.DelibNuiGuard.createMoveGuard(window.DelibNuiGuard.MOVE_GUARD_MS)
+            : null,
+        updateQueue: (window.DelibNuiGuard && window.DelibNuiGuard.createUpdateQueue)
+            ? window.DelibNuiGuard.createUpdateQueue()
+            : null,
         preview: typeof GetParentResourceName !== 'function',
         openKey: 'I',
     };
@@ -46,15 +52,29 @@
         }
         const locks = { move: 1, quickMove: 1, standardIssue: 1, split: 1, drop: 1 };
         if (locks[name]) {
-            if (state.pending) return;
-            state.pending = true;
-            setTimeout(function () { state.pending = false; }, 1600);
+            if (state.moveGuard) {
+                if (!state.moveGuard.tryBegin()) return;
+            } else if (state.pending) {
+                return;
+            } else {
+                state.pending = true;
+                setTimeout(function () { state.pending = false; }, 200);
+            }
         }
         fetch('https://' + GetParentResourceName() + '/' + name, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json; charset=UTF-8' },
             body: JSON.stringify(payload || {}),
-        }).catch(function () { state.pending = false; });
+        }).catch(function () {
+            state.pending = false;
+            if (state.moveGuard) state.moveGuard.release();
+        });
+    }
+
+    function applyQueuedUpdate() {
+        if (!state.updateQueue) return;
+        const deferred = state.updateQueue.takeDeferred();
+        if (deferred) render(deferred);
     }
 
     function slotAt(slots, index) {
@@ -386,16 +406,19 @@
         const drag = state.drag;
         clearDrag();
         const t = targetFromPoint(e.clientX, e.clientY);
+        let mutated = false;
         if (drag.hotbar) {
-            if (t && t.hotbar && t.hotbar !== drag.hotbar) nui('swapHotbar', { from: drag.hotbar, to: t.hotbar });
-            else if (!t || t.outside || !t.hotbar) nui('clearHotbar', { slot: drag.hotbar });
-            return;
-        }
-        if (t && t.hotbar && drag.panel === 'player') {
+            if (t && t.hotbar && t.hotbar !== drag.hotbar) {
+                nui('swapHotbar', { from: drag.hotbar, to: t.hotbar });
+                mutated = true;
+            } else if (!t || t.outside || !t.hotbar) {
+                nui('clearHotbar', { slot: drag.hotbar });
+                mutated = true;
+            }
+        } else if (t && t.hotbar && drag.panel === 'player') {
             nui('assignHotbar', { hotbarSlot: t.hotbar, panel: 'player', slot: drag.slot });
-            return;
-        }
-        if (t && t.panel) {
+            mutated = true;
+        } else if (t && t.panel) {
             nui('move', {
                 fromPanel: drag.panel,
                 fromSlot: drag.slot,
@@ -403,6 +426,12 @@
                 toSlot: t.slot,
                 count: drag.count,
             });
+            mutated = true;
+        }
+        if (mutated) {
+            if (state.updateQueue) state.updateQueue.clear();
+        } else {
+            applyQueuedUpdate();
         }
     });
 
@@ -437,12 +466,18 @@
             render(msg.data);
         } else if (msg.action === 'update') {
             state.pending = false;
+            if (state.moveGuard) state.moveGuard.release();
             rememberOpenKey(msg.data);
-            clearDrag();
+            if (state.updateQueue) {
+                const result = state.updateQueue.onUpdate(msg.data, !!state.drag);
+                if (result === 'deferred') return;
+            }
             render(msg.data);
         } else if (msg.action === 'close') {
             state.open = false;
             state.pending = false;
+            if (state.moveGuard) state.moveGuard.release();
+            if (state.updateQueue) state.updateQueue.clear();
             clearDrag();
             app.classList.remove('visible');
             hideOverlays();
