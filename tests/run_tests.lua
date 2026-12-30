@@ -1,4 +1,4 @@
--- Standalone Lua 5.4 test runner for DELIB_Inventory v1.0.2
+-- Standalone Lua 5.4 test runner for DELIB_Inventory v1.0.3
 
 local function scriptDir()
     local src = debug.getinfo(1, 'S').source
@@ -31,6 +31,8 @@ loadRoot('shared/holster.lua')
 loadRoot('shared/vehicle.lua')
 loadRoot('shared/uistyle.lua')
 loadRoot('shared/codec.lua')
+loadRoot('shared/access.lua')
+loadRoot('shared/pedsearch.lua')
 
 local passed, failed = 0, 0
 local failures = {}
@@ -73,6 +75,8 @@ local Gear = DelibInventory.Gear
 local Tools = DelibInventory.Tools
 local Codec = DelibInventory.Codec
 local Json = DelibInventory.Json
+local Access = DelibInventory.Access
+local PedSearch = DelibInventory.PedSearch
 
 test('grid placement fills empty slots and stacks matching items', function()
     local inv = Inventory.New(5, 5, 0, 10)
@@ -518,7 +522,102 @@ test('inventory toggle key closes unless an input is focused', function()
     assertTrue(not Holster.IsTypingTarget('BUTTON', false))
 end)
 
-print(('=== DELIB_Inventory v1.0.2 Tests: %d passed, %d failed ==='):format(passed, failed))
+test('ped search pockets are deterministic and seizures persist on re-search', function()
+    local a = PedSearch.CreateContainer(42)
+    local b = PedSearch.CreateContainer(42)
+    local c = PedSearch.CreateContainer(99)
+    assertTrue(a:UsedSlots() > 0, 'generated pockets should not be empty')
+    assertEqual(PedSearch.Signature(a), PedSearch.Signature(b), 'same netId must generate the same pockets')
+    assertEqual(PedSearch.ContainerId(42), 'ped_42')
+    assertTrue(c:UsedSlots() > 0, 'a second ped still generates pockets')
+
+    Config.SaveToDisk = false
+    SaveResourceFile = SaveResourceFile or function() return true end
+    LoadResourceFile = LoadResourceFile or function() return nil end
+    GetCurrentResourceName = GetCurrentResourceName or function() return 'DELIB_Inventory' end
+    loadRoot('server/store.lua')
+    local Store = DelibInventory.Store
+    Store.ClearPedCache()
+    local pockets, key = Store.GetPedPockets(42, 'Suspect')
+    assertEqual(key, 'ped_42')
+    local firstSig = PedSearch.Signature(pockets)
+    local again = Store.GetPedPockets(42, 'Suspect')
+    assertTrue(again == pockets, 're-search must reuse the cached container')
+    assertEqual(PedSearch.Signature(again), firstSig)
+
+    local player = Inventory.New(5, 5, 30, 99)
+    local session = Session.New(player, pockets, 'ped')
+    local seizedName, seizedSlot
+    for i = 1, pockets.slotCount do
+        if pockets:Get(i) then
+            seizedName = pockets:Get(i).name
+            seizedSlot = i
+            break
+        end
+    end
+    assertTrue(seizedSlot ~= nil, 'need an item to seize')
+    local moved = Session.Move(session, 'ped', seizedSlot, 'player', 1, pockets:Get(seizedSlot).count)
+    assertTrue(moved.moved > 0, 'officer can seize a pocket item')
+    assertEqual(player:Get(1).name, seizedName)
+    Store.PersistPed(key, pockets)
+    local remaining = Store.GetPedPockets(42)
+    assertTrue(remaining == pockets)
+    assertTrue(remaining:Get(seizedSlot) == nil, 'seized slot stays empty on re-search')
+    assertEqual(remaining:CountOf(seizedName), 0)
+    assertTrue(PedSearch.Signature(remaining) ~= firstSig, 'remaining pockets reflect the seizure')
+end)
+
+test('duty fails closed when Core is started and armoryAnywhere is server-owned', function()
+    local allowed, reason = Access.DutyAllows(false, true, true)
+    assertTrue(allowed and reason == 'standalone', 'standalone without Core stays open')
+
+    allowed, reason = Access.DutyAllows(true, false, true)
+    assertTrue(not allowed and reason == 'core_unavailable', 'Core export errors fail closed')
+
+    allowed, reason = Access.DutyAllows(true, true, { ok = true, data = false })
+    assertTrue(not allowed and reason == 'off_duty', 'off-duty officers are denied')
+
+    allowed, reason = Access.DutyAllows(true, true, { ok = true, data = true })
+    assertTrue(allowed and reason == 'on_duty')
+
+    allowed = Access.DutyAllows(true, true, { ok = true, data = nil })
+    assertTrue(not allowed, 'nil duty data is not treated as on duty')
+
+    assertTrue(Access.ArmoryAnywhereAllowed(true))
+    assertTrue(not Access.ArmoryAnywhereAllowed(false))
+    assertTrue(not Access.ArmoryAnywhereAllowed(nil))
+    -- Client payload is irrelevant; only the server flag matters.
+    local clientClaim = true
+    assertTrue(Access.ArmoryAnywhereAllowed(false) == false and clientClaim == true)
+end)
+
+test('trunk and search sessions reject bad container ids and slot indices', function()
+    assertEqual(Access.NormalizePlate('  12ABC345  '), '12ABC345')
+    assertTrue(Access.NormalizePlate('') == nil)
+    assertTrue(Access.NormalizePlate('   ') == nil)
+    assertTrue(Access.NormalizeNetId(0) == nil)
+    assertTrue(Access.NormalizeNetId(-3) == nil)
+    assertTrue(Access.NormalizeNetId(12.5) == nil)
+    assertEqual(Access.NormalizeNetId(17), 17)
+    assertEqual(Access.PedContainerId(17), 'ped_17')
+    assertTrue(Access.ValidPedContainerId('ped_17', 17))
+    assertTrue(not Access.ValidPedContainerId('trunk_17', 17))
+    assertTrue(not Access.ValidPedContainerId('ped_18', 17))
+    assertEqual(Access.ValidSlot(3, 12), 3)
+    assertTrue(Access.ValidSlot(0, 12) == nil)
+    assertTrue(Access.ValidSlot(13, 12) == nil)
+    assertTrue(Access.ValidSlot(1.5, 12) == nil)
+    assertTrue(Access.ValidSlot('nope', 12) == nil)
+
+    local near, why = Access.RangeAllows({ x = 0, y = 0, z = 0 }, { x = 3, y = 0, z = 0 }, 8)
+    assertTrue(near and why == 'in_range')
+    near, why = Access.RangeAllows({ x = 0, y = 0, z = 0 }, { x = 40, y = 0, z = 0 }, 8)
+    assertTrue(not near and why == 'out_of_range')
+    near, why = Access.RangeAllows({ x = 0, y = 0, z = 0 }, nil, 8)
+    assertTrue(near and why == 'unverified', 'missing vehicle coords stay unverified rather than blocking')
+end)
+
+print(('=== DELIB_Inventory v1.0.3 Tests: %d passed, %d failed ==='):format(passed, failed))
 if failed > 0 then
     os.exit(1)
 end

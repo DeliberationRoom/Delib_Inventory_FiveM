@@ -71,7 +71,15 @@ end
 local function detectContext(opts)
     opts = opts or {}
     if opts.mode == 'armory' then
-        return { mode = 'armory', armoryAnywhere = opts.armoryAnywhere == true }
+        return { mode = 'armory' }
+    end
+    if opts.mode == 'ped' or opts.mode == 'search' then
+        return {
+            mode = 'ped',
+            pedNetId = opts.pedNetId or opts.netId,
+            netId = opts.pedNetId or opts.netId,
+            pedLabel = opts.pedLabel,
+        }
     end
     local ped = PlayerPedId()
     if IsPedInAnyVehicle(ped, false) then
@@ -103,7 +111,8 @@ local function detectContext(opts)
 end
 
 local function requestOpen(opts)
-    if DelibInventory.Nui.IsOpen() then
+    opts = opts or {}
+    if DelibInventory.Nui.IsOpen() and opts.mode ~= 'ped' then
         DelibInventory.Nui.Close()
         return
     end
@@ -113,6 +122,72 @@ local function requestOpen(opts)
     opening = true
     TriggerServerEvent('delib_inventory:server:open', detectContext(opts))
 end
+
+local function resolveSearchTarget(pedNetId, pedLabel)
+    local entity, netId
+    if type(pedNetId) == 'table' then
+        local payload = pedNetId
+        pedLabel = pedLabel or payload.pedLabel or payload.label
+        pedNetId = payload.pedNetId or payload.netId or payload.ped or payload.entity or payload[1]
+    end
+    local n = tonumber(pedNetId)
+    if not n then
+        return nil, nil, pedLabel
+    end
+    if DoesEntityExist and DoesEntityExist(n) and (type(IsEntityAPed) ~= 'function' or IsEntityAPed(n)) then
+        entity = n
+        if type(NetworkGetNetworkIdFromEntity) == 'function' then
+            netId = NetworkGetNetworkIdFromEntity(n)
+        end
+        if (not netId or netId == 0) and type(NetworkRegisterEntityAsNetworked) == 'function' then
+            pcall(NetworkRegisterEntityAsNetworked, n)
+            if type(NetworkGetNetworkIdFromEntity) == 'function' then
+                netId = NetworkGetNetworkIdFromEntity(n)
+            end
+        end
+    else
+        netId = n
+        if type(NetworkGetEntityFromNetworkId) == 'function' then
+            local resolved = NetworkGetEntityFromNetworkId(n)
+            if resolved and resolved ~= 0 and DoesEntityExist and DoesEntityExist(resolved) then
+                entity = resolved
+            end
+        end
+    end
+    netId = DelibInventory.Access.NormalizeNetId(netId)
+    return netId, entity, pedLabel
+end
+
+function DelibInventory.SearchPed(pedNetId, pedLabel)
+    local netId, entity, label = resolveSearchTarget(pedNetId, pedLabel)
+    if not netId then
+        DelibInventory.Notify.Send('Search', 'No suspect to search.', 'warning')
+        return false
+    end
+    if entity and entity ~= 0 then
+        local officer = PlayerPedId()
+        local dist = #(GetEntityCoords(officer) - GetEntityCoords(entity))
+        if dist > ((Config.PedSearchRadius or 3.5) + 1.5) then
+            DelibInventory.Notify.Send('Search', 'You are too far from the suspect.', 'warning')
+            return false
+        end
+    end
+    if opening then
+        return false
+    end
+    opening = true
+    TriggerServerEvent('delib_inventory:server:open', {
+        mode = 'ped',
+        pedNetId = netId,
+        netId = netId,
+        pedLabel = label,
+    })
+    return true
+end
+
+RegisterNetEvent('delib_inventory:client:searchPed', function(pedNetId, pedLabel)
+    DelibInventory.SearchPed(pedNetId, pedLabel)
+end)
 
 RegisterNetEvent('delib_inventory:client:requestOpen', function(opts)
     requestOpen(opts or {})

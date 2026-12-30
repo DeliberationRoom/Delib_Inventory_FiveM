@@ -37,6 +37,15 @@ Config.ArmoryZ = 30.69
 Config.ArmoryRadius = 2.5
 Config.ArmoryBlip = true
 Config.RequireDutyForArmory = false
+-- Server-side only. Client armoryAnywhere payloads are ignored.
+-- true keeps /delib_armory and OpenArmory usable for private testing.
+Config.AllowArmoryAnywhere = true
+
+Config.TrunkRadius = 8.0
+Config.PedSearchRadius = 3.5
+Config.PedSearchColumns = 4
+Config.PedSearchRows = 3
+Config.PedSearchMaxWeight = 8.0
 
 Config.RegisterOnInteractionsWheel = true
 Config.DevCommands = true
@@ -89,6 +98,7 @@ function ApplyDelibInventoryConvars()
     Config.GloveboxMaxWeight = readNumberConvar('delib_inventory_glovebox_weight', Config.GloveboxMaxWeight)
     Config.ReplaceWeaponWheel = readBoolConvar('delib_inventory_replace_weapon_wheel', Config.ReplaceWeaponWheel)
     Config.RequireDutyForArmory = readBoolConvar('delib_inventory_require_duty', Config.RequireDutyForArmory)
+    Config.AllowArmoryAnywhere = readBoolConvar('delib_inventory_armory_anywhere', Config.AllowArmoryAnywhere)
     Config.DevCommands = readBoolConvar('delib_inventory_dev_commands', Config.DevCommands)
     Config.ShowHotbar = readBoolConvar('delib_inventory_show_hotbar', Config.ShowHotbar)
 end

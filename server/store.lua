@@ -8,11 +8,14 @@ local Codec = DelibInventory.Codec
 local Json = DelibInventory.Json
 local Vehicle = DelibInventory.Vehicle
 local Gear = DelibInventory.Gear
+local PedSearch = DelibInventory.PedSearch
+local Access = DelibInventory.Access
 
 local data = Codec.EmptyStore()
 local dirty = false
 local saveAt = 0
 local sessions = {}
+local pedPockets = {}
 
 local function nowMs()
     if type(GetGameTimer) == 'function' then
@@ -213,6 +216,48 @@ function Store.GetGlovebox(model, plate)
     return ensureVehicleInv(data.gloveboxes, model, plate, newGloveInv)
 end
 
+function Store.PedKey(netId)
+    return Access.PedContainerId(netId)
+end
+
+function Store.GetPedPockets(netId, label)
+    local key = Store.PedKey(netId)
+    if not key then
+        return nil, nil
+    end
+    local rec = pedPockets[key]
+    if type(rec) ~= 'table' or rec._live ~= true or not rec.inventory then
+        rec = {
+            _live = true,
+            inventory = PedSearch.CreateContainer(netId),
+            label = label,
+            netId = Access.NormalizeNetId(netId),
+        }
+        pedPockets[key] = rec
+    elseif label and label ~= '' then
+        rec.label = label
+    end
+    return rec.inventory, key, rec
+end
+
+function Store.PersistPed(key, inv)
+    if not key or not inv then
+        return
+    end
+    local rec = pedPockets[key]
+    if type(rec) ~= 'table' then
+        rec = { _live = true, inventory = inv }
+        pedPockets[key] = rec
+        return
+    end
+    rec._live = true
+    rec.inventory = inv
+end
+
+function Store.ClearPedCache()
+    pedPockets = {}
+end
+
 function Store.FindTrunkByPlate(plate, create)
     local key = findByPlate(data.trunks, plate)
     if key then
@@ -288,6 +333,7 @@ function Store.SnapshotFor(src, session)
         otherTitle = nil,
         storageName = 'trunk',
         armory = false,
+        playerEyebrow = 'Officer',
         tabs = {},
         tab = nil,
         accent = Config.AccentColor,
@@ -296,6 +342,10 @@ function Store.SnapshotFor(src, session)
     if session then
         snap.mode = session.mode or 'player'
         snap.storageName = session.storageName or 'trunk'
+        if session.mode == 'ped' then
+            snap.title = 'OFFICER INVENTORY'
+            snap.playerEyebrow = 'Officer'
+        end
         if session.otherInv then
             snap.other = session.otherInv:Snapshot()
             snap.otherTitle = session.otherTitle

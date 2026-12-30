@@ -2,7 +2,7 @@
 
 This document is the `v1.0.0` contract for resources that talk to `DELIB_Inventory`. The resource is standalone Lua 5.4 with vanilla HTML/CSS/JS NUI. It has zero ESX, QBCore, `ox_lib`, `ox_target`, or `oxmysql` dependencies.
 
-`DELIB_Inventory` owns player inventories, hotbars, vehicle trunks, gloveboxes, and the MRPD armory. `DELIB_Core`, `DELIB_Interactions`, and `DELIB_Notifications` remain optional.
+`DELIB_Inventory` owns player inventories, hotbars, vehicle trunks, gloveboxes, ped pocket containers, and the MRPD armory. `DELIB_Core`, `DELIB_Interactions`, and `DELIB_Notifications` remain optional.
 
 ## Integration guide
 
@@ -28,7 +28,10 @@ This document is the `v1.0.0` contract for resources that talk to `DELIB_Invento
 | `ReplaceWeaponWheel` | `true` | Disable the GTA weapon wheel on foot. |
 | `ArmoryX/Y/Z` | `453.1, -980.1, 30.69` | MRPD armory. |
 | `ArmoryRadius` | `2.5` | Armory use radius. |
-| `RequireDutyForArmory` | `false` | When true and core is running, armory requires duty. |
+| `RequireDutyForArmory` | `false` | Documented duty flag. When `DELIB_Core` is started, armory/trunk/search fail closed on off-duty or a failed Core export. |
+| `AllowArmoryAnywhere` | `true` | Server-side armory location switch. Client `armoryAnywhere` is ignored. `false` requires station proximity. |
+| `TrunkRadius` | `8.0` | Trunk open range when vehicle coordinates can be resolved. |
+| `PedSearchRadius` | `3.5` | Ped search range when the ped can be resolved. |
 | `DevCommands` | `true` | Enables `/delib_inventory`, `/delib_armory`, `/delib_inv_give`. |
 | `SaveToDisk` | `true` | Persist `data/inventory_store.json`. |
 
@@ -84,6 +87,7 @@ Player-scoped calls take a FiveM `source` as the first argument.
 | `ListGloveboxItems` | `plate` | use the server export for authoritative lists |
 | `Open` | | |
 | `OpenArmory` | | |
+| `SearchPed` | `pedNetId, pedLabel` | opens Officer Inventory + Suspect Search / Pockets |
 | `Close` | | |
 | `IsOpen` | | boolean |
 | `IsItemActive` | `name` | boolean |
@@ -98,14 +102,15 @@ Player-scoped calls take a FiveM `source` as the first argument.
 
 | Event | Side | Payload |
 | --- | --- | --- |
-| `delib_inventory:server:open` | client → server | context `{ mode, plate, model, armoryAnywhere }` |
+| `delib_inventory:server:open` | client → server | context `{ mode, plate, model, netId, pedNetId, pedLabel }` |
+| `delib_inventory:client:searchPed` | Interactions / client | ped entity or netId; optional label |
 | `delib_inventory:client:opened` | server → client | inventory snapshot |
 | `delib_inventory:client:sync` | server → client | inventory snapshot |
 | `delib_inventory:transfer` | server | `(source, item, from, to)` |
 | `delib_inventory:client:transfer` | server → client | `(item, from, to)` |
 | `delib_inventory:activeChanged` | client | `name` (`''` when put away) |
 
-`from` / `to` values are `player`, `trunk`, `glovebox`, `armory`, or `world`.
+`from` / `to` values are `player`, `trunk`, `glovebox`, `armory`, `ped`, or `world`. Ped pocket containers use id `ped_<netId>` and are cached in server memory.
 
 ## Soft integrations
 
@@ -115,7 +120,7 @@ Runtime detection tries the configured name plus common casing variants:
 - Notifications: `DELIB_Notifications`, `Delib_Notifications_FiveM`
 - Core: `DELIB_Core`, `Delib_Core`
 
-When Interactions is running, the inventory registers world point `DELIB_Inventory.armory` (**Collect Gear**) and vehicle action `DELIB_Inventory.open` (**Open Inventory**). When Notifications is running, toasts go through `Notify`. When Core is running and `RequireDutyForArmory` is true, `IsOfficerOnDuty` gates the armory.
+When Interactions is running, the inventory registers world point `DELIB_Inventory.armory` (**Collect Gear**) and vehicle action `DELIB_Inventory.open` (**Open Inventory**). Interactions **Search / Frisk** fires `delib_inventory:client:searchPed`. When Notifications is running, toasts go through `Notify`. When Core is running, `IsOfficerOnDuty` gates the armory, trunk, and ped search and fails closed if the export errors or returns false.
 
 ## Controls and NUI
 

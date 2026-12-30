@@ -2,7 +2,7 @@
 
 Standalone OX-style police inventory for FiveM, ported from Hanson's LSPDFR `DELIB_Inventory` mod.
 
-Player grid, vehicle trunk, glovebox, 5-slot hotbar, Mission Row armory, hold tools, and a public `InventoryApi`. Zero framework dependencies: no ESX, QBCore, `ox_lib`, `ox_target`, or `oxmysql`.
+Player grid, vehicle trunk, glovebox, ped pocket search, 5-slot hotbar, Mission Row armory, hold tools, and a public `InventoryApi`. Zero framework dependencies: no ESX, QBCore, `ox_lib`, `ox_target`, or `oxmysql`.
 
 The full export, event, and config contract lives in [`docs/API_CONTRACT.md`](docs/API_CONTRACT.md).
 
@@ -23,6 +23,7 @@ ensure DELIB_Inventory
 - Stand behind a vehicle on foot to open the **trunk** (`60 kg`, keyed by plate+model).
 - Sit in a vehicle and press `I` to open the **glovebox** (`8 kg`, 3x2).
 - Stand at the Mission Row PD armory (`453.1, -980.1, 30.69`) or use `/delib_armory` to open the **Armory**.
+- **Search / Frisk** on a ped (from `DELIB_Interactions`, the `SearchPed` export, or `delib_inventory:client:searchPed`) opens **Officer Inventory** beside **Suspect Search / Pockets**. Drag or Shift+click to seize items. Re-searching the same ped shows whatever is still in those pockets.
 - **Drag** to move, stack, or swap. **Shift+click** quick-moves. **Ctrl+drag** takes half a stack. **Right-click** for Use / Inspect / Split / Transfer / Hotbar 1-5 / Drop.
 - Hotbar keys **1-5** use the assigned item on foot and in a vehicle.
 
@@ -38,7 +39,7 @@ Items with an `evidenceId` never stack. `caseNumber`, `evidenceId`, `stage`, `so
 
 ## Persistence
 
-The server owns every player inventory, hotbar, trunk, and glovebox. Moves, splits, drops, and armory take/return are validated server-side and saved to `data/inventory_store.json` with a short debounce.
+The server owns every player inventory, hotbar, trunk, glovebox, and ped pocket container. Moves, splits, drops, and armory take/return are validated server-side and saved to `data/inventory_store.json` with a short debounce. Ped pockets stay in server memory for the life of the resource so a second search shows remaining items.
 
 ## Configuration
 
@@ -55,7 +56,10 @@ Edit `config.lua` or override with replicated ConVars (`setr`):
 | `ReplaceWeaponWheel` | `true` |
 | `ArmoryRadius` | `2.5` |
 | `RequireDutyForArmory` | `false` |
+| `AllowArmoryAnywhere` | `true` |
 | `DevCommands` | `true` |
+
+When `DELIB_Core` is started, armory, trunk, and ped search fail closed unless `IsOfficerOnDuty` returns true. Client `armoryAnywhere` flags are ignored; `AllowArmoryAnywhere` is the server switch. Set it to `false` to require station proximity.
 
 Keybinds use letter or number keys only.
 
@@ -82,4 +86,4 @@ node --check html/icons.js
 Item icons are the LSPDFR `DELIB_Inventory` 128x128 PNGs in `html/assets/icons/`.
 ```
 
-Open `html/index.html?mode=trunk` (or `armory`, `glovebox`, `player`) in a browser to preview the NUI.
+Open `html/index.html?mode=trunk` (or `armory`, `glovebox`, `player`, `ped`) in a browser to preview the NUI.
