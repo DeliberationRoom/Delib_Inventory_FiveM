@@ -171,9 +171,6 @@ local function registerKeys()
             if DelibInventory.Nui.IsOpen() then
                 return
             end
-            if IsPedInAnyVehicle(PlayerPedId(), false) then
-                return
-            end
             DelibInventory.HotbarHud.Press(slot)
         end, false)
         RegisterCommand('-delib_hotbar_' .. slot, function() end, false)
@@ -201,7 +198,8 @@ CreateThread(function()
             DelibInventory.Weapons.SyncAmmo(snapshot)
             DelibInventory.ToolsClient.Update(snapshot)
         end
-        if onFoot and Config.ShowHotbar then
+        local paused = IsPauseMenuActive()
+        if Config.ShowHotbar and not paused then
             wait = 0
             DelibInventory.HotbarHud.Push(snapshot, true)
         else

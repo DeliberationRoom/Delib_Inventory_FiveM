@@ -18,7 +18,20 @@
         pending: false,
         lastClick: null,
         preview: typeof GetParentResourceName !== 'function',
+        openKey: 'I',
     };
+
+    function typingTarget(el) {
+        if (!el) return false;
+        const tag = String(el.tagName || '').toUpperCase();
+        return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || !!el.isContentEditable;
+    }
+
+    function rememberOpenKey(data) {
+        if (data && data.openKey) {
+            state.openKey = String(data.openKey);
+        }
+    }
 
     function clearDrag() {
         state.drag = null;
@@ -399,6 +412,15 @@
                 return;
             }
             nui('close');
+            return;
+        }
+        if (e.ctrlKey || e.metaKey || e.altKey) return;
+        if (typingTarget(e.target) || typingTarget(document.activeElement)) return;
+        const pressed = String(e.key || '');
+        const want = String(state.openKey || 'I');
+        if (pressed.toLowerCase() === want.toLowerCase()) {
+            e.preventDefault();
+            nui('close');
         }
     });
 
@@ -406,11 +428,13 @@
         const msg = event.data || {};
         if (msg.action === 'open') {
             state.open = true;
+            rememberOpenKey(msg.data);
             app.classList.remove('hidden');
             requestAnimationFrame(function () { app.classList.add('visible'); });
             render(msg.data);
         } else if (msg.action === 'update') {
             state.pending = false;
+            rememberOpenKey(msg.data);
             clearDrag();
             render(msg.data);
         } else if (msg.action === 'close') {
@@ -485,6 +509,7 @@
             storageName: mode === 'glovebox' ? 'glovebox' : (mode === 'armory' ? 'armory' : 'trunk'),
             armory: mode === 'armory',
             accent: '#3AB0E0',
+            openKey: 'I',
             activeSlot: 3,
             player: { columns: 5, rows: 5, slotCount: 25, maxWeight: 30, usedSlots: 6, totalWeight: 4.7, slots: playerSlots },
             hotbar: [

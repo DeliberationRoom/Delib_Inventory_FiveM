@@ -1,7 +1,7 @@
 DelibInventory = DelibInventory or {}
 
 DelibInventory.ApiVersion = 1
-DelibInventory.ResourceVersion = '1.0.0'
+DelibInventory.ResourceVersion = '1.0.2'
 
 DelibInventory.Panels = {
     Player = 'player',

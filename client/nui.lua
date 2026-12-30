@@ -27,7 +27,10 @@ end
 
 local function decorate(data)
     if DelibInventory.HotbarHud and DelibInventory.HotbarHud.Decorate then
-        return DelibInventory.HotbarHud.Decorate(data)
+        data = DelibInventory.HotbarHud.Decorate(data)
+    end
+    if type(data) == 'table' then
+        data.openKey = Config.OpenKey or 'I'
     end
     return data
 end

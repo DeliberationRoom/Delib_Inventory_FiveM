@@ -191,6 +191,9 @@ end
 
 RegisterNetEvent('delib_inventory:client:useItem', function(dict, panel, slot)
     ToolsClient.Use(dict, panel, slot)
+    if DelibInventory.HotbarHud and DelibInventory.HotbarHud.ReleaseAction then
+        DelibInventory.HotbarHud.ReleaseAction()
+    end
     if DelibInventory.HotbarHud and DelibInventory.HotbarHud.NoteUsed then
         -- Hotbar presses resolve to a player slot; mark the matching assigned hotbar slot active.
         local snap = DelibInventory.Nui.Snapshot()
