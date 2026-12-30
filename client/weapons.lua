@@ -5,6 +5,7 @@ DelibInventory.Weapons = Weapons
 
 local managed = {}
 local lastSync = 0
+local animLock = DelibInventory.Holster.NewLock()
 
 local function hashOf(meta)
     if type(meta) ~= 'table' then
@@ -35,9 +36,112 @@ function Weapons.SameHash(a, b)
     return unsignedHash(a) ~= 0 and unsignedHash(a) == unsignedHash(b)
 end
 
-function Weapons.Holster()
+function Weapons.IsBusy()
+    return DelibInventory.Holster.IsBusy(animLock)
+end
+
+local function unarmedHash()
+    return GetHashKey('WEAPON_UNARMED')
+end
+
+local function inVehicle(ped)
+    return IsPedInAnyVehicle(ped, false)
+end
+
+local function loadAnimDict(dict)
+    if HasAnimDictLoaded(dict) then
+        return true
+    end
+    RequestAnimDict(dict)
+    local deadline = GetGameTimer() + (DelibInventory.Holster.LoadTimeoutMs or 1500)
+    while not HasAnimDictLoaded(dict) do
+        if GetGameTimer() > deadline then
+            return false
+        end
+        Wait(0)
+    end
+    return true
+end
+
+local function clearHolsterAnim(ped, dict, clip)
+    if ped and dict and clip and IsEntityPlayingAnim(ped, dict, clip, 3) then
+        StopAnimTask(ped, dict, clip, 1.0)
+    end
+end
+
+local function waitForAnim(ped, dict, clip, startedAt)
+    local timeout = DelibInventory.Holster.AnimTimeoutMs or 1400
+    while GetGameTimer() - startedAt < timeout do
+        if inVehicle(ped) then
+            break
+        end
+        if not IsEntityPlayingAnim(ped, dict, clip, 3) then
+            break
+        end
+        Wait(0)
+    end
+end
+
+-- Play an upper-body cop draw/holster clip, swap the weapon mid-reach, then clear.
+-- Returns false when the lock is held so spam presses cannot stack animations.
+local function withHolsterAnim(action, swap)
     local ped = PlayerPedId()
-    SetCurrentPedWeapon(ped, GetHashKey('WEAPON_UNARMED'), true)
+    local vehicle = inVehicle(ped)
+    if not DelibInventory.Holster.ShouldAnimate(vehicle) then
+        swap(ped, true)
+        return true
+    end
+
+    local token = DelibInventory.Holster.TryBegin(animLock)
+    if not token then
+        return false
+    end
+
+    local dict = DelibInventory.Holster.Dict
+    local clip = DelibInventory.Holster.ClipFor(action)
+    local played = false
+
+    local function finish()
+        if played then
+            clearHolsterAnim(PlayerPedId(), dict, clip)
+        end
+        DelibInventory.Holster.Finish(animLock, token)
+    end
+
+    ped = PlayerPedId()
+    if inVehicle(ped) or not loadAnimDict(dict) then
+        swap(PlayerPedId(), true)
+        finish()
+        return true
+    end
+
+    ped = PlayerPedId()
+    TaskPlayAnim(ped, dict, clip, 8.0, -8.0, -1, DelibInventory.Holster.AnimFlag or 48, 0.0, false, false, false)
+    played = true
+    local startedAt = GetGameTimer()
+    Wait(DelibInventory.Holster.SwapDelayMs or 300)
+    ped = PlayerPedId()
+    swap(ped, true)
+    waitForAnim(ped, dict, clip, startedAt)
+    finish()
+    return true
+end
+
+function Weapons.Holster()
+    if Weapons.IsBusy() then
+        return nil, false
+    end
+    local ped = PlayerPedId()
+    if Weapons.SameHash(GetSelectedPedWeapon(ped), unarmedHash()) then
+        SetCurrentPedWeapon(ped, unarmedHash(), true)
+        return 'Holstered', false
+    end
+    local started = withHolsterAnim('holster', function(target)
+        SetCurrentPedWeapon(target, unarmedHash(), true)
+    end)
+    if not started then
+        return nil, false
+    end
     return 'Holstered', false
 end
 
@@ -62,18 +166,36 @@ function Weapons.Toggle(dict)
     if h == 0 then
         return name .. ' is not a usable weapon', true
     end
+    if Weapons.IsBusy() then
+        return nil, false
+    end
     DelibInventory.ToolsClient.Clear(true)
-    local instant = IsPedInAnyVehicle(ped, false)
+
     if Weapons.SameHash(GetSelectedPedWeapon(ped), h) then
-        SetCurrentPedWeapon(ped, GetHashKey('WEAPON_UNARMED'), true)
+        local started = withHolsterAnim('holster', function(target)
+            SetCurrentPedWeapon(target, unarmedHash(), true)
+        end)
+        if not started then
+            return nil, false
+        end
         return 'Holstered ' .. name, false
     end
+
     local ammo = tonumber(dict.ammo or (dict.meta and dict.meta.ammo)) or 0
     if not HasPedGotWeapon(ped, h, false) then
         GiveWeaponToPed(ped, h, ammo, false, false)
     end
-    SetCurrentPedWeapon(ped, h, instant)
-    managed[h] = true
+
+    local started = withHolsterAnim('draw', function(target)
+        if not HasPedGotWeapon(target, h, false) then
+            GiveWeaponToPed(target, h, ammo, false, false)
+        end
+        SetCurrentPedWeapon(target, h, true)
+        managed[h] = true
+    end)
+    if not started then
+        return nil, false
+    end
     return 'Equipped ' .. name, false
 end
 
@@ -160,4 +282,14 @@ RegisterNetEvent('delib_inventory:client:weaponsChanged', function()
     else
         TriggerServerEvent('delib_inventory:server:requestSync')
     end
+end)
+
+AddEventHandler('onResourceStop', function(res)
+    if res ~= GetCurrentResourceName() then
+        return
+    end
+    local dict = DelibInventory.Holster.Dict
+    clearHolsterAnim(PlayerPedId(), dict, DelibInventory.Holster.DrawClip)
+    clearHolsterAnim(PlayerPedId(), dict, DelibInventory.Holster.HolsterClip)
+    animLock.busy = false
 end)

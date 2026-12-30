@@ -1,4 +1,4 @@
--- Standalone Lua 5.4 test runner for DELIB_Inventory v1.0.0
+-- Standalone Lua 5.4 test runner for DELIB_Inventory v1.0.2
 
 local function scriptDir()
     local src = debug.getinfo(1, 'S').source
@@ -27,6 +27,7 @@ loadRoot('shared/actions.lua')
 loadRoot('shared/tools.lua')
 loadRoot('shared/icons.lua')
 loadRoot('shared/keys.lua')
+loadRoot('shared/holster.lua')
 loadRoot('shared/vehicle.lua')
 loadRoot('shared/uistyle.lua')
 loadRoot('shared/codec.lua')
@@ -472,7 +473,52 @@ test('every armory catalog item maps to a real PNG or a deliberate fallback', fu
     assertEqual(DelibInventory.Icons.Pick('Medkit', nil), 'first_aid_kit')
 end)
 
-print(('=== DELIB_Inventory v1.0.0 Tests: %d passed, %d failed ==='):format(passed, failed))
+test('holster anim skips vehicles, locks spam, and picks cop clips', function()
+    local Holster = DelibInventory.Holster
+    assertTrue(Holster.ShouldAnimate(false))
+    assertTrue(not Holster.ShouldAnimate(true))
+    assertEqual(Holster.ClipFor('draw'), 'intro')
+    assertEqual(Holster.ClipFor('holster'), 'outro')
+    assertEqual(Holster.Dict, 'reaction@intimidation@cop@unarmed')
+    assertEqual(Holster.AnimFlag, 48)
+    assertTrue(Holster.SwapDelayMs >= 250 and Holster.SwapDelayMs <= 350)
+    local lock = Holster.NewLock()
+    local first = Holster.TryBegin(lock)
+    assertTrue(first ~= nil and Holster.IsBusy(lock))
+    assertTrue(Holster.TryBegin(lock) == nil, 'spam press must not start a second anim')
+    Holster.Finish(lock, first)
+    assertTrue(not Holster.IsBusy(lock))
+    local second = Holster.TryBegin(lock)
+    assertTrue(second ~= nil and second ~= first)
+    Holster.Finish(lock, first)
+    assertTrue(Holster.IsBusy(lock), 'stale token must not release a newer lock')
+    Holster.Finish(lock, second)
+    assertTrue(not Holster.IsBusy(lock))
+end)
+
+test('hotbar stays visible in vehicles and hides for inventory or pause', function()
+    local Holster = DelibInventory.Holster
+    assertTrue(Holster.HudVisible({ showHotbar = true, inVehicle = true }))
+    assertTrue(Holster.HudVisible({ showHotbar = true, inVehicle = false }))
+    assertTrue(not Holster.HudVisible({ showHotbar = false, inVehicle = true }))
+    assertTrue(not Holster.HudVisible({ showHotbar = true, nuiOpen = true }))
+    assertTrue(not Holster.HudVisible({ showHotbar = true, pauseMenu = true }))
+end)
+
+test('inventory toggle key closes unless an input is focused', function()
+    local Holster = DelibInventory.Holster
+    assertTrue(Holster.CloseKeyMatches('i', 'I'))
+    assertTrue(Holster.CloseKeyMatches('I', 'i'))
+    assertTrue(Holster.CloseKeyMatches('k', 'K'))
+    assertTrue(not Holster.CloseKeyMatches('Escape', 'I'))
+    assertTrue(Holster.IsTypingTarget('INPUT', false))
+    assertTrue(Holster.IsTypingTarget('textarea', false))
+    assertTrue(Holster.IsTypingTarget('DIV', true))
+    assertTrue(not Holster.IsTypingTarget('DIV', false))
+    assertTrue(not Holster.IsTypingTarget('BUTTON', false))
+end)
+
+print(('=== DELIB_Inventory v1.0.2 Tests: %d passed, %d failed ==='):format(passed, failed))
 if failed > 0 then
     os.exit(1)
 end

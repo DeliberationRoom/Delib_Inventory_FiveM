@@ -4,6 +4,18 @@ local HotbarHud = {}
 DelibInventory.HotbarHud = HotbarHud
 
 local useState = DelibInventory.Hotbar.NewUseState()
+local actionLockUntil = 0
+
+local function hotbarActionBlocked()
+    if GetGameTimer() < actionLockUntil then
+        return true
+    end
+    return DelibInventory.Weapons.IsBusy and DelibInventory.Weapons.IsBusy()
+end
+
+function HotbarHud.ReleaseAction()
+    actionLockUntil = 0
+end
 
 function HotbarHud.UseState()
     return useState
@@ -63,7 +75,11 @@ function HotbarHud.Push(snapshot, visible)
     SendNUIMessage({
         action = 'hotbar',
         data = {
-            visible = visible and Config.ShowHotbar and not DelibInventory.Nui.IsOpen(),
+            visible = DelibInventory.Holster.HudVisible({
+                showHotbar = visible and Config.ShowHotbar,
+                nuiOpen = DelibInventory.Nui.IsOpen(),
+                pauseMenu = false,
+            }),
             slots = nuiSlots(snapshot.hotbar or {}),
             keys = Config.HotbarKeys,
             active = HotbarHud.ActiveName(),
@@ -83,6 +99,10 @@ end
 
 function HotbarHud.Press(slot)
     slot = tonumber(slot)
+    if hotbarActionBlocked() then
+        return
+    end
+    actionLockUntil = GetGameTimer() + 1800
     local snap = DelibInventory.Nui.Snapshot()
     local item = slotItem(snap, slot)
     if not item then
@@ -91,7 +111,11 @@ function HotbarHud.Press(slot)
     end
     local action = DelibInventory.Hotbar.Press(useState, slot, item)
     if action == 'holster' then
-        DelibInventory.Weapons.Holster()
+        local message = DelibInventory.Weapons.Holster()
+        HotbarHud.ReleaseAction()
+        if not message then
+            return
+        end
         DelibInventory.ToolsClient.Clear(true)
         DelibInventory.Notify.Send('Hotbar', 'Holstered ' .. (item.name or 'weapon'), 'info')
         HotbarHud.Push(snap, true)
@@ -99,6 +123,7 @@ function HotbarHud.Press(slot)
     end
     if action == 'stow' then
         DelibInventory.ToolsClient.Stow()
+        HotbarHud.ReleaseAction()
         DelibInventory.Notify.Send('Hotbar', (item.name or 'Tool') .. ' put away', 'info')
         HotbarHud.Push(snap, true)
         return

@@ -19,18 +19,18 @@ ensure DELIB_Inventory
 
 ## Using it
 
-- **Open / close:** `I` (`RegisterKeyMapping`). Esc, Backspace, the Close button, or right-clicking outside the panels closes it and releases NUI focus.
+- **Open / close:** `I` (`RegisterKeyMapping`). Press `I` again while the inventory is open to close it. Esc, Backspace, the Close button, or right-clicking outside the panels also close it and release NUI focus.
 - Stand behind a vehicle on foot to open the **trunk** (`60 kg`, keyed by plate+model).
 - Sit in a vehicle and press `I` to open the **glovebox** (`8 kg`, 3x2).
 - Stand at the Mission Row PD armory (`453.1, -980.1, 30.69`) or use `/delib_armory` to open the **Armory**.
 - **Drag** to move, stack, or swap. **Shift+click** quick-moves. **Ctrl+drag** takes half a stack. **Right-click** for Use / Inspect / Split / Transfer / Hotbar 1-5 / Drop.
-- Hotbar keys **1-5** use the assigned item while on foot.
+- Hotbar keys **1-5** use the assigned item on foot and in a vehicle.
 
 ## Hotbar and weapons
 
-Five slots sit along the bottom of the screen while on foot. Drag an item onto a slot, or assign it from the right-click menu. Right-click a slot or drag it off to clear it. Slots reference the item, so moving or consuming it updates or empties the slot.
+Five slots sit along the bottom of the screen on foot and while driving. The compact HUD hides during the pause menu and while the full inventory is open (the inventory view shows the same slots). Drag an item onto a slot, or assign it from the right-click menu. Right-click a slot or drag it off to clear it. Slots reference the item, so moving or consuming it updates or empties the slot.
 
-Weapons are inventory items (`category = weapon`, meta `weaponHash`, `ammo`). A hotbar press or Use equips the weapon; pressing again holsters it. Ammo is tracked on the item. Removing a weapon item removes it from the ped. With `ReplaceWeaponWheel = true` the GTA weapon wheel and next/prev weapon controls are disabled on foot. Driving controls are never touched. Issued weapons fill the first free hotbar slot.
+Weapons are inventory items (`category = weapon`, meta `weaponHash`, `ammo`). A hotbar press or Use equips the weapon; pressing again holsters it. On foot, draw and holster play the GTA V cop belt animations (`reaction@intimidation@cop@unarmed` intro/outro) with an upper-body flag so the officer can still walk. The weapon swaps mid-reach, then the clip is cleared. Rapid `1`–`5` presses are ignored while an animation is running so the ped never sticks in a holster task. In a vehicle the swap is instant so driving is uninterrupted. Ammo is tracked on the item. Removing a weapon item removes it from the ped. With `ReplaceWeaponWheel = true` the GTA weapon wheel and next/prev weapon controls are disabled on foot. Driving controls are never touched. Issued weapons fill the first free hotbar slot.
 
 Hold tools (Fingerprint Kit, Evidence Bags, Slim Jim, Pry Bar, Halligan Bar, Traffic Cones, Road Flares, Binoculars, Camera, Speed Radar Gun, Body Camera, Zip Ties, Handcuffs) go in hand with Use or the hotbar. The slot glows and shows **IN HAND**. Using the tool again, drawing a weapon, or losing the item puts it away and fires `OnActiveChanged`.
 

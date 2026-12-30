@@ -119,7 +119,8 @@ When Interactions is running, the inventory registers world point `DELIB_Invento
 
 ## Controls and NUI
 
-- `I` opens or closes the inventory.
-- `1`–`5` use hotbar slots while on foot.
+- `I` opens or closes the inventory. While the NUI is focused, the same key is handled in `html/app.js` so `I` still toggles closed.
+- `1`–`5` use hotbar slots on foot and in a vehicle. The compact hotbar HUD stays visible while driving.
 - Esc, Backspace, Close, or right-click outside closes the UI.
 - NUI focus is released on close and on `onResourceStop`.
+- On foot, weapon draw/holster uses cop belt animations; in a vehicle the weapon swap is instant.

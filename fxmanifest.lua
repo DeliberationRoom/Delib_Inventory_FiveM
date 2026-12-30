@@ -5,7 +5,7 @@ lua54 'yes'
 name 'DELIB_Inventory'
 author 'DeliberationRoom'
 description 'DELIB Inventory — Standalone OX-style police inventory, trunk, glovebox, hotbar and armory for FiveM'
-version '1.0.1'
+version '1.0.2'
 
 ui_page 'html/index.html'
 
@@ -25,6 +25,7 @@ shared_scripts {
     'shared/tools.lua',
     'shared/icons.lua',
     'shared/keys.lua',
+    'shared/holster.lua',
     'shared/vehicle.lua',
     'shared/uistyle.lua',
     'shared/codec.lua',
