@@ -1,13 +1,14 @@
 DelibInventory = DelibInventory or {}
 
 DelibInventory.ApiVersion = 1
-DelibInventory.ResourceVersion = '1.0.2'
+DelibInventory.ResourceVersion = '1.0.3'
 
 DelibInventory.Panels = {
     Player = 'player',
     Trunk = 'trunk',
     Glovebox = 'glovebox',
     Armory = 'armory',
+    Ped = 'ped',
     World = 'world',
 }
 

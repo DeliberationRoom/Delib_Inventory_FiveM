@@ -4,6 +4,7 @@ local Store = DelibInventory.Store
 local Session = DelibInventory.Session
 local Gear = DelibInventory.Gear
 local Item = DelibInventory.Item
+local Access = DelibInventory.Access
 
 local transferHandlers = {}
 local useHandlers = {}
@@ -26,23 +27,32 @@ local function coreName()
 end
 
 local function isOnDuty(src)
-    if not Config.RequireDutyForArmory then
-        return true
-    end
     local name = coreName()
     if not name then
-        return true
+        local allowed = Access.DutyAllows(false, true, true)
+        return allowed
     end
     local ok, result = pcall(function()
         return exports[name]:IsOfficerOnDuty(src)
     end)
-    if not ok then
-        return true
+    local allowed = Access.DutyAllows(true, ok, result)
+    return allowed
+end
+
+local function dutyRequired()
+    -- Core present: always enforce duty and fail closed.
+    -- Standalone: honour RequireDutyForArmory only as a documented flag; without Core it cannot be checked.
+    return coreName() ~= nil or Config.RequireDutyForArmory == true
+end
+
+local function denyIfOffDuty(src, actionLabel)
+    if not dutyRequired() then
+        return false
     end
-    if type(result) == 'table' then
-        return result.data == true or result.ok == true and result.data ~= false
+    if isOnDuty(src) then
+        return false
     end
-    return result == true
+    return true, 'You must be on duty to ' .. (actionLabel or 'do that')
 end
 
 local function nearArmory(src)
@@ -72,6 +82,8 @@ local function persistSession(src)
         Store.PersistVehicle('trunk', session.otherKey, session.otherInv)
     elseif session and session.otherKey and session.mode == 'glovebox' then
         Store.PersistVehicle('glovebox', session.otherKey, session.otherInv)
+    elseif session and session.otherKey and session.mode == 'ped' then
+        Store.PersistPed(session.otherKey, session.otherInv)
     end
 end
 
@@ -94,6 +106,34 @@ function DelibInventory.RegisterTransferHandler(fn)
     transferHandlers[#transferHandlers + 1] = fn
 end
 
+local function entityCoordsFromNetId(netId)
+    local id = Access.NormalizeNetId(netId)
+    if not id then
+        return nil
+    end
+    if type(NetworkGetEntityFromNetworkId) ~= 'function' then
+        return nil
+    end
+    local ok, entity = pcall(NetworkGetEntityFromNetworkId, id)
+    if not ok or not entity or entity == 0 then
+        return nil
+    end
+    if type(DoesEntityExist) == 'function' then
+        local existsOk, exists = pcall(DoesEntityExist, entity)
+        if existsOk and not exists then
+            return nil
+        end
+    end
+    if type(GetEntityCoords) ~= 'function' then
+        return nil
+    end
+    local coordsOk, coords = pcall(GetEntityCoords, entity)
+    if not coordsOk or not coords then
+        return nil
+    end
+    return coords
+end
+
 local function makeSession(src, payload)
     local rec = Store.GetPlayer(src)
     payload = payload or {}
@@ -107,17 +147,20 @@ local function makeSession(src, payload)
         otherTitle = nil,
         tabs = {},
         tab = nil,
-        armoryAnywhere = payload.armoryAnywhere == true,
+        -- Never trust client armoryAnywhere. Server config is the authority.
+        armoryAnywhere = Access.ArmoryAnywhereAllowed(Config.AllowArmoryAnywhere),
         model = payload.model,
         plate = payload.plate,
+        netId = payload.netId or payload.pedNetId,
     }
 
     if mode == 'armory' then
         if not Config.ArmoryEnabled then
             return nil, 'Armory is disabled'
         end
-        if not isOnDuty(src) then
-            return nil, 'You must be on duty to use the armory'
+        local blocked, dutyErr = denyIfOffDuty(src, 'use the armory')
+        if blocked then
+            return nil, dutyErr
         end
         if not session.armoryAnywhere and not nearArmory(src) then
             return nil, 'You are not at the armory'
@@ -133,21 +176,70 @@ local function makeSession(src, payload)
         session.tab = tab
         session.mode = 'armory'
     elseif mode == 'glovebox' then
-        local inv, key = Store.GetGlovebox(payload.model or '', payload.plate or '')
+        local plate = Access.NormalizePlate(payload.plate)
+        if not plate then
+            return nil, 'Invalid vehicle'
+        end
+        local inv, key = Store.GetGlovebox(payload.model or '', plate)
         session.otherInv = inv
         session.otherKey = key
         session.otherPanel = Session.Trunk
         session.storageName = 'glovebox'
-        session.otherTitle = 'GLOVEBOX  -  ' .. tostring(payload.plate or ''):gsub('^%s+', ''):gsub('%s+$', '')
+        session.plate = plate
+        session.otherTitle = 'GLOVEBOX  -  ' .. plate
         session.mode = 'glovebox'
     elseif mode == 'trunk' then
-        local inv, key = Store.GetTrunk(payload.model or '', payload.plate or '')
+        local blocked, dutyErr = denyIfOffDuty(src, 'open a trunk')
+        if blocked then
+            return nil, dutyErr
+        end
+        local plate = Access.NormalizePlate(payload.plate)
+        if not plate then
+            return nil, 'Invalid vehicle'
+        end
+        local target = entityCoordsFromNetId(payload.netId)
+        local inRange = Access.RangeAllows(playerCoords(src), target, (Config.TrunkRadius or 8.0) + 1.5)
+        if not inRange then
+            return nil, 'You are too far from the vehicle'
+        end
+        local inv, key = Store.GetTrunk(payload.model or '', plate)
         session.otherInv = inv
         session.otherKey = key
         session.otherPanel = Session.Trunk
         session.storageName = 'trunk'
-        session.otherTitle = 'TRUNK  -  ' .. tostring(payload.model or ''):upper() .. '  ' .. tostring(payload.plate or ''):gsub('^%s+', ''):gsub('%s+$', '')
+        session.plate = plate
+        session.otherTitle = 'TRUNK  -  ' .. tostring(payload.model or ''):upper() .. '  ' .. plate
         session.mode = 'trunk'
+    elseif mode == 'ped' or mode == 'search' then
+        local blocked, dutyErr = denyIfOffDuty(src, 'search a suspect')
+        if blocked then
+            return nil, dutyErr
+        end
+        local netId = Access.NormalizeNetId(payload.pedNetId or payload.netId)
+        if not netId then
+            return nil, 'Invalid suspect'
+        end
+        local containerId = Access.PedContainerId(netId)
+        if not Access.ValidPedContainerId(containerId, netId) then
+            return nil, 'Invalid search container'
+        end
+        local target = entityCoordsFromNetId(netId)
+        local inRange = Access.RangeAllows(playerCoords(src), target, (Config.PedSearchRadius or 3.5) + 1.5)
+        if not inRange then
+            return nil, 'You are too far from the suspect'
+        end
+        local label = tostring(payload.pedLabel or ''):gsub('^%s+', ''):gsub('%s+$', '')
+        local inv, key = Store.GetPedPockets(netId, label)
+        if not inv or not key then
+            return nil, 'Could not open pockets'
+        end
+        session.otherInv = inv
+        session.otherKey = key
+        session.otherPanel = 'ped'
+        session.storageName = 'pockets'
+        session.netId = netId
+        session.otherTitle = label ~= '' and ('SUSPECT SEARCH / POCKETS  -  ' .. label) or 'SUSPECT SEARCH / POCKETS'
+        session.mode = 'ped'
     end
 
     session.core = Session.New(rec.inventory, session.otherInv, session.otherPanel)
@@ -166,6 +258,21 @@ local function panelOf(session, panel)
         return 'player'
     end
     return session and session.otherPanel or Session.Trunk
+end
+
+local function inventoryForPanel(session, rec, panel)
+    if panel == 'player' then
+        return rec and rec.inventory or (session and session.core and session.core.playerInv)
+    end
+    return session and session.otherInv or nil
+end
+
+local function validSessionSlot(session, rec, panel, slot)
+    local inv = inventoryForPanel(session, rec, panel)
+    if not inv then
+        return nil
+    end
+    return Access.ValidSlot(slot, inv.slotCount)
 end
 
 RegisterNetEvent('delib_inventory:server:open', function(payload)
@@ -194,6 +301,12 @@ RegisterNetEvent('delib_inventory:server:move', function(fromPanel, fromSlot, to
     end
     fromPanel = panelOf(session, fromPanel)
     toPanel = panelOf(session, toPanel)
+    local rec = Store.GetPlayer(src)
+    fromSlot = validSessionSlot(session, rec, fromPanel, fromSlot)
+    toSlot = validSessionSlot(session, rec, toPanel, toSlot)
+    if not fromSlot or not toSlot then
+        return
+    end
     if session.mode == 'armory' then
         if fromPanel ~= 'player' and toPanel ~= 'player' then
             return
@@ -207,7 +320,7 @@ RegisterNetEvent('delib_inventory:server:move', function(fromPanel, fromSlot, to
             end
         end
     end
-    local result = Session.Move(session.core, fromPanel, tonumber(fromSlot), toPanel, tonumber(toSlot), tonumber(count) or 0)
+    local result = Session.Move(session.core, fromPanel, fromSlot, toPanel, toSlot, tonumber(count) or 0)
     restockArmory(session)
     raiseTransfers(src, result.events)
     persistSession(src)
@@ -224,15 +337,20 @@ RegisterNetEvent('delib_inventory:server:quickMove', function(panel, slot)
         return
     end
     panel = panelOf(session, panel)
+    local rec = Store.GetPlayer(src)
+    slot = validSessionSlot(session, rec, panel, slot)
+    if not slot then
+        return
+    end
     if session.mode == 'armory' and panel == 'player' then
-        local stack = session.core.playerInv:Get(tonumber(slot))
+        local stack = session.core.playerInv:Get(slot)
         if not Gear.IsIssued(stack) then
             notify(src, 'Armory', 'Only gear issued here can be handed in', 'warning')
             push(src)
             return
         end
     end
-    local result = Session.QuickMove(session.core, panel, tonumber(slot))
+    local result = Session.QuickMove(session.core, panel, slot)
     restockArmory(session)
     raiseTransfers(src, result.events)
     persistSession(src)
@@ -249,11 +367,16 @@ RegisterNetEvent('delib_inventory:server:split', function(panel, slot)
         return
     end
     panel = panelOf(session, panel)
+    local rec = Store.GetPlayer(src)
+    slot = validSessionSlot(session, rec, panel, slot)
+    if not slot then
+        return
+    end
     if session.mode == 'armory' and panel ~= 'player' then
         notify(src, 'Armory', 'Take it first (drag or Shift+click)', 'warning')
         return
     end
-    if not Session.SplitHalf(session.core, panel, tonumber(slot)) then
+    if not Session.SplitHalf(session.core, panel, slot) then
         notify(src, 'Inventory', 'No free slot to split into', 'warning')
     end
     persistSession(src)
@@ -267,11 +390,16 @@ RegisterNetEvent('delib_inventory:server:drop', function(panel, slot, count)
         return
     end
     panel = panelOf(session, panel)
+    local rec = Store.GetPlayer(src)
+    slot = validSessionSlot(session, rec, panel, slot)
+    if not slot then
+        return
+    end
     if session.mode == 'armory' and panel ~= 'player' then
         notify(src, 'Armory', 'Take it first (drag or Shift+click)', 'warning')
         return
     end
-    local result = Session.Drop(session.core, panel, tonumber(slot), tonumber(count) or 0)
+    local result = Session.Drop(session.core, panel, slot, tonumber(count) or 0)
     raiseTransfers(src, result.events)
     persistSession(src)
     push(src)
@@ -280,8 +408,11 @@ end)
 RegisterNetEvent('delib_inventory:server:assignHotbar', function(slot, panel, itemSlot)
     local src = source
     local rec = Store.GetPlayer(src)
-    slot = tonumber(slot)
-    itemSlot = tonumber(itemSlot)
+    slot = Access.ValidSlot(slot, 5)
+    itemSlot = Access.ValidSlot(itemSlot, rec.inventory.slotCount)
+    if not slot or not itemSlot then
+        return
+    end
     if panel and panel ~= 'player' then
         notify(src, 'Inventory', 'Move it to your inventory first to put it on the hotbar', 'warning')
         return
@@ -297,7 +428,11 @@ end)
 RegisterNetEvent('delib_inventory:server:clearHotbar', function(slot)
     local src = source
     local rec = Store.GetPlayer(src)
-    rec.hotbar:Clear(tonumber(slot))
+    slot = Access.ValidSlot(slot, 5)
+    if not slot then
+        return
+    end
+    rec.hotbar:Clear(slot)
     persistSession(src)
     push(src)
 end)
@@ -305,7 +440,12 @@ end)
 RegisterNetEvent('delib_inventory:server:swapHotbar', function(a, b)
     local src = source
     local rec = Store.GetPlayer(src)
-    rec.hotbar:Swap(tonumber(a), tonumber(b))
+    a = Access.ValidSlot(a, 5)
+    b = Access.ValidSlot(b, 5)
+    if not a or not b then
+        return
+    end
+    rec.hotbar:Swap(a, b)
     persistSession(src)
     push(src)
 end)
@@ -388,8 +528,8 @@ RegisterNetEvent('delib_inventory:server:use', function(panel, slot)
         end
         inv = session.otherInv
     end
-    slot = tonumber(slot)
-    local stack = inv and inv:Get(slot)
+    slot = inv and Access.ValidSlot(slot, inv.slotCount) or nil
+    local stack = inv and slot and inv:Get(slot)
     if not stack then
         -- hotbar use sends slot as hotbar index with panel 'hotbar'
         return
@@ -401,7 +541,10 @@ end)
 RegisterNetEvent('delib_inventory:server:useHotbar', function(slot)
     local src = source
     local rec = Store.GetPlayer(src)
-    slot = tonumber(slot)
+    slot = Access.ValidSlot(slot, 5)
+    if not slot then
+        return
+    end
     local stack, itemSlot = rec.hotbar:Resolve(slot, rec.inventory)
     if not stack then
         return
@@ -417,9 +560,9 @@ RegisterNetEvent('delib_inventory:server:consume', function(panel, slot, amount)
     if session and panel and panel ~= 'player' and panel ~= 'hotbar' then
         inv = session.otherInv or inv
     end
-    slot = tonumber(slot)
+    slot = inv and Access.ValidSlot(slot, inv.slotCount) or nil
     amount = tonumber(amount) or 1
-    if inv then
+    if inv and slot then
         inv:Take(slot, amount)
     end
     rec.hotbar:Sync(rec.inventory)
@@ -436,7 +579,8 @@ RegisterNetEvent('delib_inventory:server:setMeta', function(panel, slot, key, va
     if session and panel and panel ~= 'player' then
         inv = session.otherInv or inv
     end
-    local stack = inv and inv:Get(tonumber(slot))
+    local slotIndex = inv and Access.ValidSlot(slot, inv.slotCount) or nil
+    local stack = inv and slotIndex and inv:Get(slotIndex)
     if stack and key then
         stack.meta[tostring(key)] = tostring(value or '')
         persistSession(src)

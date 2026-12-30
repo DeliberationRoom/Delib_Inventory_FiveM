@@ -153,7 +153,8 @@
         state.data = data;
         if (!data) return;
         if (data.accent) document.documentElement.style.setProperty('--accent', data.accent);
-        document.getElementById('player-title').textContent = 'INVENTORY';
+        document.getElementById('player-title').textContent = data.title || 'INVENTORY';
+        document.getElementById('player-eyebrow').textContent = data.playerEyebrow || 'Officer';
         const p = data.player || {};
         document.getElementById('player-sub').textContent =
             (p.totalWeight || 0).toFixed(1) + (p.maxWeight ? ' / ' + p.maxWeight + ' kg' : ' kg') +
@@ -168,14 +169,16 @@
         document.getElementById('other-weight-wrap').classList.toggle('hidden', !!data.armory);
         if (hasOther) {
             document.getElementById('other-title').textContent = data.otherTitle || 'TRUNK';
-            document.getElementById('other-eyebrow').textContent = data.armory ? 'Armory' : (data.storageName === 'glovebox' ? 'Vehicle' : 'Storage');
+            document.getElementById('other-eyebrow').textContent = data.armory
+                ? 'Armory'
+                : (data.mode === 'ped' ? 'Search' : (data.storageName === 'glovebox' ? 'Vehicle' : 'Storage'));
             const o = data.other;
             document.getElementById('other-sub').textContent = data.armory
                 ? 'Unlimited stock - take what you need'
                 : ((o.totalWeight || 0).toFixed(1) + (o.maxWeight ? ' / ' + o.maxWeight + ' kg' : ' kg') +
                     '   |   ' + (o.usedSlots || 0) + ' / ' + (o.slotCount || 0) + ' slots');
             setWeight(document.getElementById('other-weight'), o.totalWeight || 0, o.maxWeight || 0);
-            renderGrid(otherGrid, o, data.armory ? 'armory' : (data.mode === 'glovebox' ? 'glovebox' : 'trunk'));
+            renderGrid(otherGrid, o, data.armory ? 'armory' : (data.mode === 'ped' ? 'ped' : (data.mode === 'glovebox' ? 'glovebox' : 'trunk')));
         }
         if (data.armory) {
             tabsEl.innerHTML = '';
@@ -506,7 +509,9 @@
         };
         const data = {
             mode: mode || 'trunk',
-            storageName: mode === 'glovebox' ? 'glovebox' : (mode === 'armory' ? 'armory' : 'trunk'),
+            storageName: mode === 'glovebox' ? 'glovebox' : (mode === 'armory' ? 'armory' : (mode === 'ped' ? 'pockets' : 'trunk')),
+            title: mode === 'ped' ? 'OFFICER INVENTORY' : 'INVENTORY',
+            playerEyebrow: 'Officer',
             armory: mode === 'armory',
             accent: '#3AB0E0',
             openKey: 'I',
@@ -540,6 +545,19 @@
             data.other = previewArmoryTab('Weapons');
             return data;
         }
+        if (mode === 'ped') {
+            data.otherTitle = 'SUSPECT SEARCH / POCKETS';
+            data.other = {
+                columns: 4, rows: 3, slotCount: 12, maxWeight: 8, usedSlots: 4, totalWeight: 0.4,
+                slots: {
+                    1: sampleItem("Wallet with Driver's License", 1, 'id', 0.08, { icon: 'wallet_drivers_license' }),
+                    2: sampleItem('Smartphone', 1, 'phone', 0.18, { icon: 'smartphone_notification' }),
+                    3: sampleItem('House Keys', 1, 'misc', 0.06, { icon: 'house_keys' }),
+                    4: sampleItem('Cocaine Baggie', 1, 'drug', 0.04, { icon: 'cocaine_baggie' }),
+                },
+            };
+            return data;
+        }
         data.otherTitle = 'TRUNK  -  POLICE  12ABC345';
         data.other = {
             columns: 5, rows: 4, slotCount: 20, maxWeight: 60, usedSlots: 3, totalWeight: 8.2,
@@ -550,6 +568,21 @@
             },
         };
         return data;
+    }
+
+    function recountPreview(inv) {
+        if (!inv) return;
+        const slots = inv.slots || {};
+        let used = 0;
+        let weight = 0;
+        Object.keys(slots).forEach(function (key) {
+            const item = slots[key];
+            if (!item) return;
+            used += 1;
+            weight += (Number(item.unitWeight) || 0) * (Number(item.count) || 0);
+        });
+        inv.usedSlots = used;
+        inv.totalWeight = weight;
     }
 
     function handlePreview(name, payload) {
@@ -571,7 +604,7 @@
         if ((name === 'move' || name === 'quickMove') && state.data) {
             const fromPanel = payload.fromPanel || payload.panel;
             const fromSlot = payload.fromSlot || payload.slot;
-            const toPanel = payload.toPanel || (fromPanel === 'player' ? (state.data.armory ? 'armory' : 'trunk') : 'player');
+            const toPanel = payload.toPanel || (fromPanel === 'player' ? (state.data.armory ? 'armory' : (state.data.mode === 'ped' ? 'ped' : 'trunk')) : 'player');
             const srcSlots = fromPanel === 'player' ? state.data.player.slots : state.data.other.slots;
             const dstSlots = toPanel === 'player' ? state.data.player.slots : state.data.other.slots;
             const item = slotAt(srcSlots, fromSlot);
@@ -588,6 +621,9 @@
                     delete srcSlots[fromSlot];
                     delete srcSlots[String(fromSlot)];
                 }
+                recountPreview(state.data.player);
+                recountPreview(state.data.other);
+                tooltip.classList.add('hidden');
                 render(state.data);
             }
         }
@@ -600,7 +636,10 @@
         app.classList.remove('hidden');
         app.classList.add('visible');
         document.body.style.background = '#0b1220';
-        render(previewData(mode));
+        const preview = previewData(mode);
+        recountPreview(preview.player);
+        recountPreview(preview.other);
+        render(preview);
         window.DelibPreview = { render: render, previewData: previewData, openMenu: openMenu, showTooltip: showTooltip };
     }
 })();

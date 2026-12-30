@@ -25,7 +25,7 @@ function Session.Get(session, panel)
     if panel == Session.Player then
         return session.playerInv
     end
-    if panel == session.otherPanel or panel == Session.Trunk or panel == 'glovebox' or panel == 'armory' then
+    if panel == session.otherPanel or panel == Session.Trunk or panel == 'glovebox' or panel == 'armory' or panel == 'ped' then
         return session.otherInv
     end
     return nil

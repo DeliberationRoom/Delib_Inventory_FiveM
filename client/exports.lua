@@ -108,7 +108,11 @@ exports('Open', function()
 end)
 
 exports('OpenArmory', function()
-    TriggerEvent('delib_inventory:client:requestOpen', { mode = 'armory', armoryAnywhere = Config.DevCommands })
+    TriggerEvent('delib_inventory:client:requestOpen', { mode = 'armory' })
+end)
+
+exports('SearchPed', function(pedNetId, pedLabel)
+    return DelibInventory.SearchPed(pedNetId, pedLabel)
 end)
 
 exports('Close', function()
