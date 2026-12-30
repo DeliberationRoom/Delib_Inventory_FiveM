@@ -5,6 +5,17 @@ DelibInventory.Nui = Nui
 
 local open = false
 local snapshot = nil
+local closeHook = nil
+
+function Nui.SetCloseHook(fn)
+    closeHook = fn
+end
+
+local function runCloseHook()
+    if type(closeHook) == 'function' then
+        pcall(closeHook)
+    end
+end
 
 function Nui.IsOpen()
     return open
@@ -56,18 +67,21 @@ function Nui.Close()
     if not open then
         SetNuiFocus(false, false)
         send('close', {})
+        runCloseHook()
         return
     end
     open = false
     SetNuiFocus(false, false)
     send('close', {})
     TriggerServerEvent('delib_inventory:server:close')
+    runCloseHook()
 end
 
 function Nui.ForceRelease()
     open = false
     SetNuiFocus(false, false)
     send('close', {})
+    runCloseHook()
 end
 
 function Nui.Hotbar(data)

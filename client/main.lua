@@ -3,6 +3,8 @@ DelibInventory = DelibInventory or {}
 local snapshot = nil
 local opening = false
 local armoryBlip = nil
+local pendingTrunk = nil
+local trunkLid = DelibInventory.Vehicle.NewTrunkLid()
 
 local function applyConfig()
     if type(ApplyDelibInventoryConvars) == 'function' then
@@ -68,46 +70,58 @@ local function nearArmory()
     return math.sqrt(dx * dx + dy * dy + dz * dz) <= Config.ArmoryRadius
 end
 
+local function resolveVehicleEntity(entity, netId)
+    if entity and entity ~= 0 and DoesEntityExist(entity) then
+        return entity
+    end
+    local id = DelibInventory.Access.NormalizeNetId(netId)
+    if id and type(NetworkGetEntityFromNetworkId) == 'function' then
+        local resolved = NetworkGetEntityFromNetworkId(id)
+        if resolved and resolved ~= 0 and DoesEntityExist(resolved) then
+            return resolved
+        end
+    end
+    return nil
+end
+
+local function shutTrunkLid()
+    local veh = resolveVehicleEntity(trunkLid.entity, trunkLid.netId)
+    if veh then
+        SetVehicleDoorShut(veh, DelibInventory.Vehicle.TrunkDoor, false)
+    end
+    DelibInventory.Vehicle.ClearTrunkLid(trunkLid)
+    pendingTrunk = nil
+end
+
+local function openTrunkLid(entity, netId)
+    local veh = resolveVehicleEntity(entity, netId)
+    if not veh then
+        return
+    end
+    SetVehicleDoorOpen(veh, DelibInventory.Vehicle.TrunkDoor, false, false)
+    DelibInventory.Vehicle.RememberTrunkLid(trunkLid, veh, netId or NetworkGetNetworkIdFromEntity(veh))
+end
+
 local function detectContext(opts)
     opts = opts or {}
-    if opts.mode == 'armory' then
-        return { mode = 'armory' }
-    end
-    if opts.mode == 'ped' or opts.mode == 'search' then
-        return {
-            mode = 'ped',
-            pedNetId = opts.pedNetId or opts.netId,
-            netId = opts.pedNetId or opts.netId,
-            pedLabel = opts.pedLabel,
-        }
-    end
     local ped = PlayerPedId()
-    if IsPedInAnyVehicle(ped, false) then
-        local veh = GetVehiclePedIsIn(ped, false)
-        local id = vehicleIdentity(veh)
-        if id then
-            return { mode = 'glovebox', plate = id.plate, model = id.model, netId = id.netId }
+    local inVehicle = IsPedInAnyVehicle(ped, false)
+    local world = {
+        inVehicle = inVehicle,
+        atArmory = nearArmory(),
+    }
+    if inVehicle then
+        world.vehicle = vehicleIdentity(GetVehiclePedIsIn(ped, false))
+    end
+    if opts.preferVehicle and DoesEntityExist(opts.preferVehicle) then
+        world.preferVehicle = vehicleIdentity(opts.preferVehicle)
+    end
+    if opts.mode == 'trunk' or opts.preferVehicle ~= nil then
+        if not world.preferVehicle then
+            world.nearbyTrunk = vehicleIdentity(findTrunkVehicle())
         end
     end
-    local trunkVeh = opts.preferVehicle
-    if trunkVeh and DoesEntityExist(trunkVeh) then
-        local id = vehicleIdentity(trunkVeh)
-        if id then
-            return { mode = 'trunk', plate = id.plate, model = id.model, netId = id.netId }
-        end
-    end
-    trunkVeh = findTrunkVehicle()
-    if trunkVeh then
-        local id = vehicleIdentity(trunkVeh)
-        if id then
-            SetVehicleDoorOpen(trunkVeh, 5, false, false)
-            return { mode = 'trunk', plate = id.plate, model = id.model, netId = id.netId, entity = trunkVeh }
-        end
-    end
-    if nearArmory() then
-        return { mode = 'armory' }
-    end
-    return { mode = 'player' }
+    return DelibInventory.Context.Resolve(opts, world)
 end
 
 local function requestOpen(opts)
@@ -119,8 +133,28 @@ local function requestOpen(opts)
     if opening then
         return
     end
+    local ctx, err = detectContext(opts)
+    if not ctx then
+        if err == 'not_in_vehicle' then
+            DelibInventory.Notify.Send('Inventory', 'Sit in a vehicle to open the glovebox.', 'warning')
+        elseif err == 'in_vehicle' then
+            DelibInventory.Notify.Send('Inventory', 'Exit the vehicle to open the trunk.', 'warning')
+        elseif err == 'no_trunk' then
+            DelibInventory.Notify.Send('Inventory', 'Stand behind a vehicle to open the trunk.', 'warning')
+        end
+        return
+    end
     opening = true
-    TriggerServerEvent('delib_inventory:server:open', detectContext(opts))
+    pendingTrunk = ctx.mode == 'trunk' and { entity = ctx.entity, netId = ctx.netId } or nil
+    TriggerServerEvent('delib_inventory:server:open', ctx)
+end
+
+function DelibInventory.OpenTrunk(entity)
+    requestOpen({ mode = 'trunk', preferVehicle = entity })
+end
+
+function DelibInventory.OpenGlovebox()
+    requestOpen({ mode = 'glovebox' })
 end
 
 local function resolveSearchTarget(pedNetId, pedLabel)
@@ -200,12 +234,22 @@ end)
 RegisterNetEvent('delib_inventory:client:opened', function(data)
     opening = false
     snapshot = data
+    if data and data.mode == 'trunk' then
+        local pending = pendingTrunk or {}
+        openTrunkLid(pending.entity, pending.netId or data.netId)
+    else
+        pendingTrunk = nil
+        if trunkLid.open then
+            shutTrunkLid()
+        end
+    end
     DelibInventory.Nui.Open(data)
     DelibInventory.Weapons.SyncFromSnapshot(data)
 end)
 
 RegisterNetEvent('delib_inventory:client:openFailed', function()
     opening = false
+    pendingTrunk = nil
 end)
 
 RegisterNetEvent('delib_inventory:client:sync', function(data)
@@ -240,6 +284,13 @@ local function registerKeys()
     RegisterCommand('-delib_inventory', function() end, false)
     RegisterKeyMapping('+delib_inventory', 'Open DELIB Inventory', 'keyboard', Config.OpenKey)
 
+    RegisterCommand('delib_trunk', function()
+        DelibInventory.OpenTrunk()
+    end, false)
+    RegisterCommand('delib_glovebox', function()
+        DelibInventory.OpenGlovebox()
+    end, false)
+
     for i = 1, 5 do
         local slot = i
         RegisterCommand('+delib_hotbar_' .. slot, function()
@@ -257,7 +308,30 @@ CreateThread(function()
     applyConfig()
     createBlip()
     registerKeys()
+    DelibInventory.Nui.SetCloseHook(shutTrunkLid)
     TriggerServerEvent('delib_inventory:server:requestSync')
+end)
+
+CreateThread(function()
+    while true do
+        if trunkLid.open and DelibInventory.Nui.IsOpen() then
+            Wait(200)
+            local ped = PlayerPedId()
+            local veh = resolveVehicleEntity(trunkLid.entity, trunkLid.netId)
+            local abort = DelibInventory.Vehicle.ShouldAbortTrunk(trunkLid, {
+                inVehicle = IsPedInAnyVehicle(ped, false),
+                vehicleExists = veh ~= nil,
+                playerCoords = GetEntityCoords(ped),
+                vehicleCoords = veh and GetEntityCoords(veh) or nil,
+                radius = (Config.TrunkRadius or 8.0) + 1.5,
+            })
+            if abort then
+                DelibInventory.Nui.Close()
+            end
+        else
+            Wait(400)
+        end
+    end
 end)
 
 CreateThread(function()
@@ -289,6 +363,7 @@ AddEventHandler('onResourceStop', function(res)
         return
     end
     DelibInventory.Nui.ForceRelease()
+    shutTrunkLid()
     DelibInventory.Integrations.Unregister()
     if armoryBlip then
         RemoveBlip(armoryBlip)

@@ -29,6 +29,7 @@ loadRoot('shared/icons.lua')
 loadRoot('shared/keys.lua')
 loadRoot('shared/holster.lua')
 loadRoot('shared/vehicle.lua')
+loadRoot('shared/context.lua')
 loadRoot('shared/uistyle.lua')
 loadRoot('shared/codec.lua')
 loadRoot('shared/access.lua')
@@ -615,6 +616,92 @@ test('trunk and search sessions reject bad container ids and slot indices', func
     assertTrue(not near and why == 'out_of_range')
     near, why = Access.RangeAllows({ x = 0, y = 0, z = 0 }, nil, 8)
     assertTrue(near and why == 'unverified', 'missing vehicle coords stay unverified rather than blocking')
+end)
+
+test('I-key default opens personal inventory beside cars and in vehicles', function()
+    local Context = DelibInventory.Context
+    local nearby = { plate = '12ABC345', model = 'police', netId = 44, entity = 90 }
+    local seated = { plate = '99XYZ111', model = 'police2', netId = 12, entity = 21 }
+
+    local onFootBehindCar = Context.Resolve({}, {
+        inVehicle = false,
+        nearbyTrunk = nearby,
+        atArmory = false,
+    })
+    assertEqual(onFootBehindCar.mode, 'player', 'I behind a car must open personal inventory')
+
+    local inCar = Context.Resolve({}, {
+        inVehicle = true,
+        vehicle = seated,
+        atArmory = false,
+    })
+    assertEqual(inCar.mode, 'player', 'I in a vehicle must open personal inventory')
+
+    local offDutyBehindCar = Context.Resolve({}, {
+        inVehicle = false,
+        nearbyTrunk = nearby,
+        atArmory = false,
+        onDuty = false,
+    })
+    assertEqual(offDutyBehindCar.mode, 'player', 'off-duty I still opens personal inventory')
+
+    local atArmory = Context.Resolve({}, { atArmory = true, nearbyTrunk = nearby })
+    assertEqual(atArmory.mode, 'armory', 'standing at the armory still opens Collect Gear')
+
+    local trunk = Context.Resolve({ mode = 'trunk' }, { nearbyTrunk = nearby })
+    assertEqual(trunk.mode, 'trunk')
+    assertEqual(trunk.plate, '12ABC345')
+
+    local glove = Context.Resolve({ mode = 'glovebox' }, { inVehicle = true, vehicle = seated })
+    assertEqual(glove.mode, 'glovebox')
+    assertEqual(glove.plate, '99XYZ111')
+
+    local missingGlove, gloveErr = Context.Resolve({ mode = 'glovebox' }, { inVehicle = false })
+    assertTrue(missingGlove == nil and gloveErr == 'not_in_vehicle')
+
+    local wheelFoot = Context.VehicleWheelAction(false)
+    local wheelCar = Context.VehicleWheelAction(true)
+    assertEqual(wheelFoot.label, 'Open Trunk')
+    assertEqual(wheelCar.label, 'Open Glovebox')
+end)
+
+test('closing trunk inventory shuts the lid and walk-away aborts the session', function()
+    local Vehicle = DelibInventory.Vehicle
+    local lid = Vehicle.NewTrunkLid()
+    assertTrue(not lid.open)
+    Vehicle.RememberTrunkLid(lid, 77, 501)
+    assertTrue(lid.open)
+    assertEqual(lid.entity, 77)
+    assertEqual(lid.netId, 501)
+    assertEqual(Vehicle.TrunkDoor, 5)
+
+    local stay = Vehicle.ShouldAbortTrunk(lid, {
+        inVehicle = false,
+        vehicleExists = true,
+        playerCoords = { x = 0, y = 0, z = 0 },
+        vehicleCoords = { x = 2, y = 0, z = 0 },
+        radius = 8,
+    })
+    assertTrue(not stay, 'standing at the trunk keeps the session open')
+
+    local walked, why = Vehicle.ShouldAbortTrunk(lid, {
+        inVehicle = false,
+        vehicleExists = true,
+        playerCoords = { x = 0, y = 0, z = 0 },
+        vehicleCoords = { x = 40, y = 0, z = 0 },
+        radius = 8,
+    })
+    assertTrue(walked and why == 'out_of_range')
+
+    local seated, seatWhy = Vehicle.ShouldAbortTrunk(lid, { inVehicle = true, vehicleExists = true })
+    assertTrue(seated and seatWhy == 'in_vehicle')
+
+    local missing, missWhy = Vehicle.ShouldAbortTrunk(lid, { vehicleExists = false })
+    assertTrue(missing and missWhy == 'missing_vehicle')
+
+    Vehicle.ClearTrunkLid(lid)
+    assertTrue(not lid.open and lid.entity == nil and lid.netId == nil)
+    assertTrue(not Vehicle.ShouldAbortTrunk(lid, { inVehicle = true }))
 end)
 
 print(('=== DELIB_Inventory v1.0.3 Tests: %d passed, %d failed ==='):format(passed, failed))

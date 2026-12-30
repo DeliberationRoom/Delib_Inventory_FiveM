@@ -43,23 +43,35 @@ function Integrations.TryRegister()
         end
         if Config.RegisterOnInteractionsWheel then
             exports[res]:RegisterAction({
-                id = 'DELIB_Inventory.open',
-                label = 'Open Inventory',
+                id = 'DELIB_Inventory.trunk',
+                label = 'Open Trunk',
                 icon = 'dot',
                 targetTypes = { 'vehicle' },
                 requiresOnDuty = false,
                 distance = 5.5,
                 onSelect = function(ctx)
                     TriggerEvent('delib_inventory:client:requestOpen', {
+                        mode = 'trunk',
                         preferVehicle = ctx and ctx.entity or nil,
                     })
+                end,
+            })
+            exports[res]:RegisterAction({
+                id = 'DELIB_Inventory.glovebox',
+                label = 'Open Glovebox',
+                icon = 'dot',
+                targetTypes = { 'vehicle' },
+                requiresOnDuty = false,
+                distance = 5.5,
+                onSelect = function()
+                    TriggerEvent('delib_inventory:client:requestOpen', { mode = 'glovebox' })
                 end,
             })
         end
     end)
     if ok then
         registered = true
-        print('[DELIB_Inventory] Registered Collect Gear / Open Inventory with ' .. res)
+        print('[DELIB_Inventory] Registered Collect Gear / Open Trunk / Open Glovebox with ' .. res)
     end
     return registered
 end
@@ -73,6 +85,8 @@ function Integrations.Unregister()
     pcall(function()
         exports[res]:UnregisterWorldPoint('DELIB_Inventory.armory')
         exports[res]:UnregisterAction('DELIB_Inventory.open')
+        exports[res]:UnregisterAction('DELIB_Inventory.trunk')
+        exports[res]:UnregisterAction('DELIB_Inventory.glovebox')
     end)
     registered = false
 end
