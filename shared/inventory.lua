@@ -269,6 +269,57 @@ function Inventory:Clear()
     end
 end
 
+local function namedCount(entry, want)
+    if type(entry) ~= 'table' or want == '' then
+        return 0
+    end
+    local item = entry.item or entry
+    if type(item) ~= 'table' then
+        return 0
+    end
+    local got = tostring(item.name or ''):gsub('^%s+', ''):gsub('%s+$', ''):lower()
+    if got ~= want then
+        return 0
+    end
+    local n = tonumber(item.count)
+    if n == nil then
+        n = tonumber(entry.count)
+    end
+    if n == nil then
+        return 1
+    end
+    return n > 0 and n or 0
+end
+
+--- Case-insensitive presence check against a client snapshot's personal inventory and hotbar.
+function Inventory.HasNamedInSnapshot(snapshot, name)
+    if type(snapshot) ~= 'table' then
+        return false
+    end
+    local want = tostring(name or ''):gsub('^%s+', ''):gsub('%s+$', ''):lower()
+    if want == '' then
+        return false
+    end
+    local slots = snapshot.player and snapshot.player.slots
+    if type(slots) == 'table' then
+        for _, stack in pairs(slots) do
+            if namedCount(stack, want) > 0 then
+                return true
+            end
+        end
+    end
+    local hotbar = snapshot.hotbar
+    if type(hotbar) == 'table' then
+        for i = 1, 5 do
+            local entry = hotbar[i] or hotbar[tostring(i)]
+            if namedCount(entry, want) > 0 then
+                return true
+            end
+        end
+    end
+    return false
+end
+
 function Inventory.SlotAt(slots, index)
     if type(slots) ~= 'table' or index == nil then
         return nil

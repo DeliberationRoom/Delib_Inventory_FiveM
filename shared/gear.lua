@@ -51,7 +51,7 @@ function Gear.DefaultLines()
         'Tools|Road Flares|tool|0.2|5|0||||icon=road_flares',
         'Tools|Spike Strip|tool|4.0|1|0||0|spikes|',
         'Tools|Binoculars|tool|0.6|1|0||||icon=binoculars',
-        'Tools|Radio|phone|0.3|1|1||||icon=police_radio',
+        'Tools|Radio|phone|0.3|1|1|||radio|icon=police_radio',
         'Tools|Camera|tool|0.8|1|0||||icon=camera',
         'Tools|Speed Radar Gun|tool|1.2|1|0||||icon=speed_radar',
         'Tools|Body Camera|tool|0.3|1|0||||icon=body_camera',

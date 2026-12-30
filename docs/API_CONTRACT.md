@@ -41,7 +41,7 @@ Public item records use:
 
 `name, count, category, weight, source, caseNumber, evidenceId, stage` plus custom `meta`.
 
-Items with an `evidenceId` never stack. Weapons use `meta.weaponHash` and `meta.ammo`. Armory issues set `meta.issued = armory`. Use types: `weapon`, `armor`, `heal`, `ammo`, `tactlight`, `tool`.
+Items with an `evidenceId` never stack. Weapons use `meta.weaponHash` and `meta.ammo`. Armory issues set `meta.issued = armory`. Use types: `weapon`, `armor`, `heal`, `ammo`, `tactlight`, `tool`, `tablet`, `radio`. Using `Radio` fires `delib_inventory:client:useItem` with no "can't be used" warning so `DELIB_Radio` can open the handheld radio.
 
 ## Server exports
 
@@ -79,7 +79,7 @@ Player-scoped calls take a FiveM `source` as the first argument.
 | `RemoveItem` | `name, count` | requests a server remove |
 | `RemoveEvidence` | `evidenceId` | requests a server remove |
 | `CountItem` | `name` | cached count |
-| `HasItem` | `name` | boolean |
+| `HasItem` | `name` | boolean. Case-insensitive match against personal inventory and hotbar. |
 | `ListPlayerItems` | | cached item dictionaries |
 | `AddToVehicleTrunk` | `plate, ...` | requests a server add |
 | `ListTrunkItems` | `plate` | use the server export for authoritative lists |
@@ -107,6 +107,7 @@ Player-scoped calls take a FiveM `source` as the first argument.
 | `delib_inventory:server:open` | client → server | context `{ mode, plate, model, netId, pedNetId, pedLabel }` |
 | `delib_inventory:client:searchPed` | Interactions / client | ped entity or netId; optional label |
 | `delib_inventory:client:opened` | server → client | inventory snapshot |
+| `delib_inventory:client:useItem` | server → client | item dictionary, panel, slot. Fired for inventory Use and hotbar 1–5. |
 | `delib_inventory:client:sync` | server → client | inventory snapshot |
 | `delib_inventory:transfer` | server | `(source, item, from, to)` |
 | `delib_inventory:client:transfer` | server → client | `(item, from, to)` |

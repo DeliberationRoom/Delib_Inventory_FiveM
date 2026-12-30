@@ -14,6 +14,33 @@ Actions.Transfer = 'transfer'
 Actions.HotbarRow = 'hotbar'
 Actions.CustomPrefix = 'custom:'
 
+local function trimLower(s)
+    return tostring(s or ''):gsub('^%s+', ''):gsub('%s+$', ''):lower()
+end
+
+--- Resolve the use type for an item dictionary or stack snapshot.
+--- Catalog `use` wins; Radio falls back to `radio` so already-issued items stay usable.
+function Actions.ResolveUse(dict)
+    if type(dict) ~= 'table' then
+        return ''
+    end
+    local use = trimLower(dict.use)
+    if use == '' and type(dict.meta) == 'table' then
+        use = trimLower(dict.meta.use)
+    end
+    if use ~= '' then
+        return use
+    end
+    local name = dict.name or ''
+    if DelibInventory.Tools and DelibInventory.Tools.IsHoldTool(name) then
+        return 'holdtool'
+    end
+    if trimLower(name) == 'radio' then
+        return 'radio'
+    end
+    return ''
+end
+
 function Actions.IsConsumable(stack)
     if not stack then
         return false

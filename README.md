@@ -35,6 +35,8 @@ Weapons are inventory items (`category = weapon`, meta `weaponHash`, `ammo`). A 
 
 Hold tools (Fingerprint Kit, Evidence Bags, Slim Jim, Pry Bar, Halligan Bar, Traffic Cones, Road Flares, Binoculars, Camera, Speed Radar Gun, Body Camera, Zip Ties, Handcuffs) go in hand with Use or the hotbar. The slot glows and shows **IN HAND**. Using the tool again, drawing a weapon, or losing the item puts it away and fires `OnActiveChanged`.
 
+The armory **Radio** (`police_radio` icon) has use type `radio`. Using it from inventory or hotbar 1–5 fires `delib_inventory:client:useItem` with no "can't be used" warning. `DELIB_Radio` can listen for that event and call `exports['DELIB_Inventory']:HasItem('Radio')` to confirm the officer still carries a handheld radio.
+
 Items with an `evidenceId` never stack. `caseNumber`, `evidenceId`, `stage`, `source`, and custom `meta` are preserved.
 
 ## Persistence

@@ -2,6 +2,7 @@ DelibInventory = DelibInventory or {}
 
 local cache = {
     items = {},
+    snapshot = nil,
     loaded = false,
 }
 
@@ -13,6 +14,7 @@ local activeHandlers = {}
 
 local function refreshCache(data)
     cache.items = {}
+    cache.snapshot = data
     cache.loaded = true
     if data and data.player and data.player.slots then
         for _, stack in pairs(data.player.slots) do
@@ -77,8 +79,21 @@ exports('CountItem', function(name)
     return countLocal(name)
 end)
 
+local function liveSnapshot()
+    if cache.snapshot then
+        return cache.snapshot
+    end
+    if DelibInventory.Nui and DelibInventory.Nui.Snapshot then
+        return DelibInventory.Nui.Snapshot()
+    end
+    return nil
+end
+
 exports('HasItem', function(name)
-    return countLocal(name) > 0
+    if countLocal(name) > 0 then
+        return true
+    end
+    return DelibInventory.Inventory.HasNamedInSnapshot(liveSnapshot(), name)
 end)
 
 exports('ListPlayerItems', function()

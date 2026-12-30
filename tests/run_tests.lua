@@ -704,6 +704,61 @@ test('closing trunk inventory shuts the lid and walk-away aborts the session', f
     assertTrue(not Vehicle.ShouldAbortTrunk(lid, { inVehicle = true }))
 end)
 
+test('Radio armory item has a radio use action and is usable', function()
+    local Actions = DelibInventory.Actions
+    local radio = Gear.Find(Gear.Catalog, 'Radio')
+    assertTrue(radio ~= nil, 'armory catalog includes Radio')
+    assertEqual(radio.use, 'radio')
+    assertEqual(radio.extra.icon, 'police_radio')
+    local stack = Gear.ToStack(radio, 1)
+    local dict = Item.ToDictionary(stack)
+    assertEqual(dict.name, 'Radio')
+    assertEqual(dict.use, 'radio')
+    assertEqual(Actions.ResolveUse(dict), 'radio')
+    assertTrue(Actions.ResolveUse(dict) ~= '', 'Radio must resolve a use action')
+
+    -- Already-issued radios without meta.use still resolve, including mixed case.
+    assertEqual(Actions.ResolveUse({ name = 'Radio', category = 'phone' }), 'radio')
+    assertEqual(Actions.ResolveUse({ name = 'radio' }), 'radio')
+    assertEqual(Actions.ResolveUse({ name = 'RADIO', meta = {} }), 'radio')
+    assertEqual(Actions.ResolveUse({ name = 'House Keys' }), '', 'unusable items stay unused')
+    assertEqual(Actions.ResolveUse({ name = 'Handcuffs' }), 'holdtool')
+end)
+
+test('HasItem matches Radio in personal inventory and hotbar case-insensitively', function()
+    local inv = Inventory.New(5, 5, 30, 99)
+    inv:Add('Radio', 1, 'phone', 0.3, 'armory', { use = 'radio', icon = 'police_radio' })
+    local slot
+    for i = 1, inv.slotCount do
+        if inv:Get(i) and inv:Get(i).name == 'Radio' then
+            slot = i
+            break
+        end
+    end
+    assertTrue(slot ~= nil)
+    local hb = Hotbar.New()
+    assertTrue(hb:Assign(2, inv:Get(slot)))
+
+    local snap = { player = inv:Snapshot(), hotbar = hb:Snapshot(inv) }
+    assertTrue(Inventory.HasNamedInSnapshot(snap, 'Radio'))
+    assertTrue(Inventory.HasNamedInSnapshot(snap, 'radio'))
+    assertTrue(Inventory.HasNamedInSnapshot(snap, 'RADIO'))
+    assertTrue(not Inventory.HasNamedInSnapshot(snap, 'Handcuffs'))
+    assertTrue(not Inventory.HasNamedInSnapshot(snap, ''))
+    assertTrue(not Inventory.HasNamedInSnapshot(nil, 'Radio'))
+
+    local hotbarOnly = {
+        player = { slots = {} },
+        hotbar = { ['3'] = { assigned = true, count = 1, item = { name = 'Radio', count = 1 } } },
+    }
+    assertTrue(Inventory.HasNamedInSnapshot(hotbarOnly, 'radio'), 'hotbar-only Radio still counts')
+
+    inv:RemoveByName('Radio', 1)
+    hb:Sync(inv)
+    local empty = { player = inv:Snapshot(), hotbar = hb:Snapshot(inv) }
+    assertTrue(not Inventory.HasNamedInSnapshot(empty, 'Radio'))
+end)
+
 print(('=== DELIB_Inventory v1.0.3 Tests: %d passed, %d failed ==='):format(passed, failed))
 if failed > 0 then
     os.exit(1)
