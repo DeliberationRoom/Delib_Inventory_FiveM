@@ -127,11 +127,45 @@ local function entityCoordsFromNetId(netId)
     if type(GetEntityCoords) ~= 'function' then
         return nil
     end
+    -- Live coords of the networked entity. Ped search re-resolves this to the
+    -- occupant ped so a seated driver is not measured from the vehicle origin.
     local coordsOk, coords = pcall(GetEntityCoords, entity)
     if not coordsOk or not coords then
         return nil
     end
     return coords
+end
+
+local function pedCoordsFromNetId(netId)
+    local coords = DelibInventory.PedSearch.CoordsFromNetId(netId)
+    if coords then
+        return coords
+    end
+    -- Fallback keeps the same live lookup if the shared resolver has no world.
+    local id = Access.NormalizeNetId(netId)
+    if not id or type(NetworkGetEntityFromNetworkId) ~= 'function' or type(GetEntityCoords) ~= 'function' then
+        return entityCoordsFromNetId(netId)
+    end
+    local ok, entity = pcall(NetworkGetEntityFromNetworkId, id)
+    if not ok or not entity or entity == 0 then
+        return nil
+    end
+    local ped = DelibInventory.PedSearch.PedFromEntity(entity)
+    if ped and ped ~= 0 then
+        local coordsOk, live = pcall(GetEntityCoords, ped)
+        if coordsOk and live then
+            return live
+        end
+    end
+    local entityOk, liveEntity = pcall(NetworkGetEntityFromNetworkId, id)
+    if not entityOk or not liveEntity or liveEntity == 0 then
+        return nil
+    end
+    local coordsOk, live = pcall(GetEntityCoords, liveEntity)
+    if coordsOk then
+        return live
+    end
+    return nil
 end
 
 local function makeSession(src, payload)
@@ -223,8 +257,8 @@ local function makeSession(src, payload)
         if not Access.ValidPedContainerId(containerId, netId) then
             return nil, 'Invalid search container'
         end
-        local target = entityCoordsFromNetId(netId)
-        local inRange = Access.RangeAllows(playerCoords(src), target, (Config.PedSearchRadius or 3.5) + 1.5)
+        local target = pedCoordsFromNetId(netId)
+        local inRange = DelibInventory.PedSearch.ServerRangeAllows(playerCoords(src), target)
         if not inRange then
             return nil, 'You are too far from the suspect'
         end

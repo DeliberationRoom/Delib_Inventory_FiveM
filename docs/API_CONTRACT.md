@@ -31,7 +31,8 @@ This document is the `v1.0.0` contract for resources that talk to `DELIB_Invento
 | `RequireDutyForArmory` | `false` | Documented duty flag. When `DELIB_Core` is started, armory/trunk/search fail closed on off-duty or a failed Core export. |
 | `AllowArmoryAnywhere` | `true` | Server-side armory location switch. Client `armoryAnywhere` is ignored. `false` requires station proximity. |
 | `TrunkRadius` | `8.0` | Trunk open range when vehicle coordinates can be resolved. |
-| `PedSearchRadius` | `3.5` | Ped search range when the ped can be resolved. |
+| `PedSearchRadius` | `3.0` | Ped search range from the live ped coords. Seated drivers are searchable from beside the door. |
+| `PedSearchServerTolerance` | `1.0` | Extra metres allowed on the server because replicated coords lag the client. |
 | `DevCommands` | `true` | Enables `/delib_inventory`, `/delib_armory`, `/delib_inv_give`. |
 | `SaveToDisk` | `true` | Persist `data/inventory_store.json`. |
 
@@ -89,7 +90,7 @@ Player-scoped calls take a FiveM `source` as the first argument.
 | `OpenTrunk` | `entity` optional | opens the trunk of `entity` or the vehicle behind the player |
 | `OpenGlovebox` | | opens the glovebox of the vehicle the player is sitting in |
 | `OpenArmory` | | |
-| `SearchPed` | `pedNetId, pedLabel` | opens Officer Inventory + Suspect Search / Pockets |
+| `SearchPed` | `pedNetId, pedLabel` | opens Officer Inventory + Suspect Search / Pockets. Accepts a network id or a local ped handle. A vehicle id resolves to the driver/occupant. |
 | `Close` | | |
 | `IsOpen` | | boolean |
 | `IsItemActive` | `name` | boolean |
