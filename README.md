@@ -23,7 +23,7 @@ ensure DELIB_Inventory
 - Open a **trunk** (`60 kg`, keyed by plate+model) with the Interactions **Open Trunk** action, `/delib_trunk`, or the `OpenTrunk` export while standing behind the vehicle. The trunk lid opens with the inventory and shuts when you close it or walk away.
 - Open a **glovebox** (`8 kg`, 3x2) with the Interactions **Open Glovebox** action, `/delib_glovebox`, or the `OpenGlovebox` export while seated in the vehicle.
 - Stand at the Mission Row PD armory (`453.1, -980.1, 30.69`) and press `I`, use **Collect Gear**, or `/delib_armory` to open the **Armory**.
-- **Search / Frisk** on a ped (from `DELIB_Interactions`, the `SearchPed` export, or `delib_inventory:client:searchPed`) opens **Officer Inventory** beside **Suspect Search / Pockets**. Drag or Shift+click to seize items. Re-searching the same ped shows whatever is still in those pockets.
+- **Search / Frisk** on a ped (from `DELIB_Interactions`, the `SearchPed` export, or `delib_inventory:client:searchPed`) opens **Officer Inventory** beside **Suspect Search / Pockets**. The target may be a network id or a local ped handle; a vehicle resolves to its driver or occupant. Distance is measured from the live ped, so a driver still seated during a traffic stop can be searched from beside the door. Drag or Shift+click to seize items. Re-searching the same ped shows whatever is still in those pockets.
 - **Drag** to move, stack, or swap. **Shift+click** quick-moves. **Ctrl+drag** takes half a stack. **Right-click** for Use / Inspect / Split / Transfer / Hotbar 1-5 / Drop.
 - Hotbar keys **1-5** use the assigned item on foot and in a vehicle.
 

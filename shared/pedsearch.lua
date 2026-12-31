@@ -173,3 +173,289 @@ end
 function PedSearch.ItemFromStack(stack)
     return stack and Item.ToDictionary(stack) or nil
 end
+
+function PedSearch.Radius()
+    return tonumber(Config and Config.PedSearchRadius) or 3.0
+end
+
+function PedSearch.ServerTolerance()
+    return tonumber(Config and Config.PedSearchServerTolerance) or 1.0
+end
+
+function PedSearch.ServerRadius()
+    return PedSearch.Radius() + PedSearch.ServerTolerance()
+end
+
+local function nativeCall(fn, ...)
+    if type(fn) ~= 'function' then
+        return nil
+    end
+    local ok, a, b, c = pcall(fn, ...)
+    if not ok then
+        return nil
+    end
+    return a, b, c
+end
+
+local function truthy(value)
+    return value == true or value == 1
+end
+
+function PedSearch.NativeWorld()
+    return {
+        networkIdExists = function(id)
+            if type(NetworkDoesNetworkIdExist) ~= 'function' then
+                return nil
+            end
+            local exists = nativeCall(NetworkDoesNetworkIdExist, id)
+            if exists == nil then
+                return nil
+            end
+            return truthy(exists)
+        end,
+        netToPed = function(id)
+            return nativeCall(NetToPed, id)
+        end,
+        netToVeh = function(id)
+            return nativeCall(NetToVeh, id)
+        end,
+        entityFromNetId = function(id)
+            return nativeCall(NetworkGetEntityFromNetworkId, id)
+        end,
+        entityExists = function(entity)
+            if type(DoesEntityExist) ~= 'function' then
+                return entity ~= nil and entity ~= 0
+            end
+            return truthy(nativeCall(DoesEntityExist, entity))
+        end,
+        isPed = function(entity)
+            if type(IsEntityAPed) ~= 'function' then
+                return nil
+            end
+            return truthy(nativeCall(IsEntityAPed, entity))
+        end,
+        isVehicle = function(entity)
+            if type(IsEntityAVehicle) ~= 'function' then
+                return nil
+            end
+            return truthy(nativeCall(IsEntityAVehicle, entity))
+        end,
+        pedInSeat = function(vehicle, seat)
+            return nativeCall(GetPedInVehicleSeat, vehicle, seat)
+        end,
+        maxPassengers = function(vehicle)
+            return nativeCall(GetVehicleMaxNumberOfPassengers, vehicle)
+        end,
+        netIdFromEntity = function(entity)
+            return nativeCall(NetworkGetNetworkIdFromEntity, entity)
+        end,
+        registerNetworked = function(entity)
+            nativeCall(NetworkRegisterEntityAsNetworked, entity)
+        end,
+        getCoords = function(entity)
+            -- Live entity coords. Callers pass a ped so seated suspects are
+            -- measured at the occupant, not the vehicle origin.
+            return nativeCall(GetEntityCoords, entity)
+        end,
+    }
+end
+
+local function worldOf(world)
+    return world or PedSearch.NativeWorld()
+end
+
+local function validEntity(world, entity)
+    entity = tonumber(entity)
+    if not entity or entity == 0 then
+        return false
+    end
+    if world.entityExists and world.entityExists(entity) == false then
+        return false
+    end
+    return true
+end
+
+function PedSearch.UnwrapSearchArg(value, label)
+    if type(value) == 'table' then
+        label = label or value.pedLabel or value.label
+        value = value.pedNetId or value.netId or value.ped or value.entity or value[1]
+    end
+    return value, label
+end
+
+function PedSearch.OccupantPed(vehicle, world)
+    world = worldOf(world)
+    if not validEntity(world, vehicle) or type(world.pedInSeat) ~= 'function' then
+        return nil
+    end
+    local driver = world.pedInSeat(vehicle, -1)
+    if validEntity(world, driver) then
+        return driver
+    end
+    local maxPass = 8
+    if type(world.maxPassengers) == 'function' then
+        maxPass = tonumber(world.maxPassengers(vehicle)) or 8
+    end
+    if maxPass < 1 then
+        maxPass = 1
+    end
+    for seat = 0, maxPass - 1 do
+        local occupant = world.pedInSeat(vehicle, seat)
+        if validEntity(world, occupant) then
+            return occupant
+        end
+    end
+    return nil
+end
+
+function PedSearch.PedFromEntity(entity, world)
+    world = worldOf(world)
+    if not validEntity(world, entity) then
+        return nil
+    end
+    local vehicle = world.isVehicle and world.isVehicle(entity)
+    if vehicle == true then
+        return PedSearch.OccupantPed(entity, world)
+    end
+    local ped = world.isPed and world.isPed(entity)
+    if ped == false then
+        return PedSearch.OccupantPed(entity, world)
+    end
+    return entity
+end
+
+function PedSearch.EnsureNetId(ped, world)
+    world = worldOf(world)
+    if not validEntity(world, ped) then
+        return nil
+    end
+    local netId = Access.NormalizeNetId(world.netIdFromEntity and world.netIdFromEntity(ped))
+    if netId then
+        return netId
+    end
+    if world.registerNetworked then
+        world.registerNetworked(ped)
+        netId = Access.NormalizeNetId(world.netIdFromEntity and world.netIdFromEntity(ped))
+    end
+    return netId
+end
+
+local function entityFromNetworkId(id, world)
+    local entity = world.netToPed and world.netToPed(id)
+    if validEntity(world, entity) then
+        return entity
+    end
+    entity = world.entityFromNetId and world.entityFromNetId(id)
+    if validEntity(world, entity) then
+        return entity
+    end
+    entity = world.netToVeh and world.netToVeh(id)
+    if validEntity(world, entity) then
+        return entity
+    end
+    return nil
+end
+
+function PedSearch.ResolveFromNetId(id, world)
+    world = worldOf(world)
+    local netId = Access.NormalizeNetId(id)
+    if not netId then
+        return nil, nil
+    end
+    local entity = entityFromNetworkId(netId, world)
+    local ped = PedSearch.PedFromEntity(entity, world)
+    if ped then
+        local pedNet = PedSearch.EnsureNetId(ped, world)
+        if pedNet then
+            netId = pedNet
+        end
+    end
+    return netId, ped
+end
+
+--- Resolve a SearchPed argument. Network ids win over local handles so a net id
+--- is never mistaken for an unrelated entity that happens to share the number.
+function PedSearch.ResolveSearchTarget(value, label, world)
+    value, label = PedSearch.UnwrapSearchArg(value, label)
+    local n = tonumber(value)
+    if not n then
+        return nil, nil, label
+    end
+    n = math.floor(n)
+    world = worldOf(world)
+
+    local netKnown = world.networkIdExists and world.networkIdExists(n)
+    if netKnown == true then
+        local netId, ped = PedSearch.ResolveFromNetId(n, world)
+        return netId, ped, label
+    end
+
+    if netKnown == nil then
+        local probed = entityFromNetworkId(n, world)
+        if validEntity(world, probed) then
+            local netId, ped = PedSearch.ResolveFromNetId(n, world)
+            return netId, ped, label
+        end
+    end
+
+    if world.entityExists and world.entityExists(n) then
+        local ped = PedSearch.PedFromEntity(n, world)
+        if ped then
+            return PedSearch.EnsureNetId(ped, world), ped, label
+        end
+    end
+
+    local netId, ped = PedSearch.ResolveFromNetId(n, world)
+    return netId or Access.NormalizeNetId(n), ped, label
+end
+
+function PedSearch.LivePedCoords(entity, world)
+    world = worldOf(world)
+    local ped = PedSearch.PedFromEntity(entity, world)
+    if not ped or type(world.getCoords) ~= 'function' then
+        return nil, ped
+    end
+    return world.getCoords(ped), ped
+end
+
+--- Live ped coords for a network id. Vehicles resolve to the driver/occupant.
+function PedSearch.CoordsFromNetId(netId, world)
+    world = worldOf(world)
+    local id = Access.NormalizeNetId(netId)
+    if not id then
+        return nil
+    end
+    local entity = world.entityFromNetId and world.entityFromNetId(id)
+    if not validEntity(world, entity) then
+        entity = entityFromNetworkId(id, world)
+    end
+    local coords = PedSearch.LivePedCoords(entity, world)
+    return coords
+end
+
+function PedSearch.AsCoords(coords)
+    if coords == nil then
+        return nil
+    end
+    local dist = Access.Distance(coords, coords)
+    if dist == nil then
+        return nil
+    end
+    local ok, x, y, z = pcall(function()
+        return coords.x, coords.y, coords.z
+    end)
+    if not ok then
+        return nil
+    end
+    return { x = tonumber(x), y = tonumber(y), z = tonumber(z) }
+end
+
+function PedSearch.ClientInRange(officerCoords, pedCoords)
+    return Access.WithinRange(PedSearch.AsCoords(officerCoords) or officerCoords, PedSearch.AsCoords(pedCoords) or pedCoords, PedSearch.Radius())
+end
+
+function PedSearch.ServerRangeAllows(officerCoords, pedCoords)
+    local officer = PedSearch.AsCoords(officerCoords) or officerCoords
+    local ped = PedSearch.AsCoords(pedCoords) or pedCoords
+    return Access.RangeAllows(officer, ped, PedSearch.ServerRadius())
+end

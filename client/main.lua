@@ -157,51 +157,19 @@ function DelibInventory.OpenGlovebox()
     requestOpen({ mode = 'glovebox' })
 end
 
-local function resolveSearchTarget(pedNetId, pedLabel)
-    local entity, netId
-    if type(pedNetId) == 'table' then
-        local payload = pedNetId
-        pedLabel = pedLabel or payload.pedLabel or payload.label
-        pedNetId = payload.pedNetId or payload.netId or payload.ped or payload.entity or payload[1]
-    end
-    local n = tonumber(pedNetId)
-    if not n then
-        return nil, nil, pedLabel
-    end
-    if DoesEntityExist and DoesEntityExist(n) and (type(IsEntityAPed) ~= 'function' or IsEntityAPed(n)) then
-        entity = n
-        if type(NetworkGetNetworkIdFromEntity) == 'function' then
-            netId = NetworkGetNetworkIdFromEntity(n)
-        end
-        if (not netId or netId == 0) and type(NetworkRegisterEntityAsNetworked) == 'function' then
-            pcall(NetworkRegisterEntityAsNetworked, n)
-            if type(NetworkGetNetworkIdFromEntity) == 'function' then
-                netId = NetworkGetNetworkIdFromEntity(n)
-            end
-        end
-    else
-        netId = n
-        if type(NetworkGetEntityFromNetworkId) == 'function' then
-            local resolved = NetworkGetEntityFromNetworkId(n)
-            if resolved and resolved ~= 0 and DoesEntityExist and DoesEntityExist(resolved) then
-                entity = resolved
-            end
-        end
-    end
-    netId = DelibInventory.Access.NormalizeNetId(netId)
-    return netId, entity, pedLabel
-end
-
 function DelibInventory.SearchPed(pedNetId, pedLabel)
-    local netId, entity, label = resolveSearchTarget(pedNetId, pedLabel)
+    local netId, entity, label = DelibInventory.PedSearch.ResolveSearchTarget(pedNetId, pedLabel)
     if not netId then
         DelibInventory.Notify.Send('Search', 'No suspect to search.', 'warning')
         return false
     end
     if entity and entity ~= 0 then
         local officer = PlayerPedId()
-        local dist = #(GetEntityCoords(officer) - GetEntityCoords(entity))
-        if dist > ((Config.PedSearchRadius or 3.5) + 1.5) then
+        local pedCoords = DelibInventory.PedSearch.LivePedCoords(entity)
+        if not pedCoords then
+            pedCoords = GetEntityCoords(entity)
+        end
+        if not DelibInventory.PedSearch.ClientInRange(GetEntityCoords(officer), pedCoords) then
             DelibInventory.Notify.Send('Search', 'You are too far from the suspect.', 'warning')
             return false
         end

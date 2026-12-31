@@ -42,7 +42,9 @@ Config.RequireDutyForArmory = false
 Config.AllowArmoryAnywhere = true
 
 Config.TrunkRadius = 8.0
-Config.PedSearchRadius = 3.5
+Config.PedSearchRadius = 3.0
+-- Extra metres allowed on the server because replicated ped coords lag the client.
+Config.PedSearchServerTolerance = 1.0
 Config.PedSearchColumns = 4
 Config.PedSearchRows = 3
 Config.PedSearchMaxWeight = 8.0

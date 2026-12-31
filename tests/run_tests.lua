@@ -616,6 +616,19 @@ test('trunk and search sessions reject bad container ids and slot indices', func
     assertTrue(not near and why == 'out_of_range')
     near, why = Access.RangeAllows({ x = 0, y = 0, z = 0 }, nil, 8)
     assertTrue(near and why == 'unverified', 'missing vehicle coords stay unverified rather than blocking')
+
+    -- FiveM GetEntityCoords returns vector3, which is not a Lua table.
+    local function vector3(x, y, z)
+        return setmetatable({}, {
+            __index = { x = x, y = y, z = z },
+            __tostring = function()
+                return 'vector3'
+            end,
+        })
+    end
+    assertNear(Access.Distance(vector3(0, 0, 0), vector3(3, 0, 0)), 3.0)
+    near, why = Access.RangeAllows(vector3(0, 0, 0), vector3(2, 0, 0), 3.0)
+    assertTrue(near and why == 'in_range', 'live vector3 ped coords must be measurable')
 end)
 
 test('I-key default opens personal inventory beside cars and in vehicles', function()
@@ -757,6 +770,186 @@ test('HasItem matches Radio in personal inventory and hotbar case-insensitively'
     hb:Sync(inv)
     local empty = { player = inv:Snapshot(), hotbar = hb:Snapshot(inv) }
     assertTrue(not Inventory.HasNamedInSnapshot(empty, 'Radio'))
+end)
+
+local function mockSearchWorld(spec)
+    spec = spec or {}
+    local entities = spec.entities or {}
+    local netIds = spec.netIds or {}
+    local function entityInfo(handle)
+        return entities[handle]
+    end
+    return {
+        networkIdExists = function(id)
+            return netIds[id] ~= nil
+        end,
+        netToPed = function(id)
+            local handle = netIds[id]
+            local info = handle and entityInfo(handle)
+            if info and info.kind == 'ped' then
+                return handle
+            end
+            return 0
+        end,
+        netToVeh = function(id)
+            local handle = netIds[id]
+            local info = handle and entityInfo(handle)
+            if info and info.kind == 'vehicle' then
+                return handle
+            end
+            return 0
+        end,
+        entityFromNetId = function(id)
+            return netIds[id] or 0
+        end,
+        entityExists = function(handle)
+            return entityInfo(handle) ~= nil
+        end,
+        isPed = function(handle)
+            local info = entityInfo(handle)
+            return info ~= nil and info.kind == 'ped'
+        end,
+        isVehicle = function(handle)
+            local info = entityInfo(handle)
+            return info ~= nil and info.kind == 'vehicle'
+        end,
+        pedInSeat = function(vehicle, seat)
+            local info = entityInfo(vehicle)
+            if not info or info.kind ~= 'vehicle' then
+                return 0
+            end
+            return (info.seats and info.seats[seat]) or 0
+        end,
+        maxPassengers = function(vehicle)
+            local info = entityInfo(vehicle)
+            return (info and info.maxPassengers) or 3
+        end,
+        netIdFromEntity = function(handle)
+            local info = entityInfo(handle)
+            return info and info.netId or 0
+        end,
+        registerNetworked = function(handle)
+            local info = entityInfo(handle)
+            if info and (not info.netId or info.netId == 0) then
+                info.netId = spec.nextNetId or 900
+                netIds[info.netId] = handle
+            end
+        end,
+        getCoords = function(handle)
+            local info = entityInfo(handle)
+            return info and info.coords or nil
+        end,
+    }
+end
+
+test('SearchPed treats a network id as a net id before a colliding local handle', function()
+    local world = mockSearchWorld({
+        netIds = { [42] = 700 },
+        entities = {
+            [42] = { kind = 'ped', netId = 11, coords = { x = 80, y = 0, z = 0 } },
+            [700] = { kind = 'ped', netId = 42, coords = { x = 1.2, y = 0, z = 0 } },
+        },
+    })
+    local netId, ped = PedSearch.ResolveSearchTarget(42, 'Suspect', world)
+    assertEqual(netId, 42)
+    assertEqual(ped, 700, 'net id 42 must resolve through NetToPed, not local handle 42')
+    local officer = { x = 0, y = 0, z = 0 }
+    local live = PedSearch.LivePedCoords(ped, world)
+    assertTrue(PedSearch.ClientInRange(officer, live), 'officer next to the networked suspect is in range')
+    local wrong = world.getCoords(42)
+    assertTrue(not PedSearch.ClientInRange(officer, wrong), 'the colliding local handle is a different, distant ped')
+end)
+
+test('SearchPed still accepts a local ped handle that is not a network id', function()
+    local world = mockSearchWorld({
+        netIds = { [15] = 501 },
+        entities = {
+            [501] = { kind = 'ped', netId = 15, coords = { x = 2, y = 0, z = 0 } },
+        },
+    })
+    local netId, ped = PedSearch.ResolveSearchTarget(501, 'Local', world)
+    assertEqual(ped, 501)
+    assertEqual(netId, 15)
+    assertTrue(PedSearch.ClientInRange({ x = 0, y = 0, z = 0 }, PedSearch.LivePedCoords(ped, world)))
+end)
+
+test('vehicle search targets resolve to the seated driver and use live ped coords', function()
+    local world = mockSearchWorld({
+        netIds = { [88] = 300, [91] = 410 },
+        entities = {
+            [300] = {
+                kind = 'vehicle',
+                netId = 88,
+                coords = { x = 0, y = 0, z = 0 },
+                seats = { [-1] = 410 },
+                maxPassengers = 3,
+            },
+            [410] = { kind = 'ped', netId = 91, coords = { x = -1.1, y = 1.8, z = 0.4 } },
+        },
+    })
+    local netId, ped = PedSearch.ResolveSearchTarget(88, 'Driver', world)
+    assertEqual(ped, 410, 'vehicle net id must resolve to the driver')
+    assertEqual(netId, 91, 'search session keys off the occupant ped net id')
+
+    local officer = { x = -2.7, y = 2.0, z = 0.0 }
+    local pedCoords = PedSearch.CoordsFromNetId(88, world)
+    local vehicleCoords = world.getCoords(300)
+    assertNear(pedCoords.x, -1.1)
+    assertTrue(Access.Distance(officer, vehicleCoords) > PedSearch.Radius(), 'vehicle origin is outside the 3 m radius')
+    assertTrue(PedSearch.ClientInRange(officer, pedCoords), 'officer beside the driver door is in range of the seated ped')
+    assertTrue(PedSearch.ServerRangeAllows(officer, pedCoords))
+
+    local localNet, localPed = PedSearch.ResolveSearchTarget(300, 'Driver', world)
+    assertEqual(localPed, 410)
+    assertEqual(localNet, 91)
+end)
+
+test('ped search radius is 3 m on the client and allows 1 m of server lag', function()
+    assertNear(PedSearch.Radius(), 3.0)
+    assertNear(PedSearch.ServerTolerance(), 1.0)
+    assertNear(PedSearch.ServerRadius(), 4.0)
+    assertEqual(Config.PedSearchRadius, 3.0)
+    assertEqual(Config.OpenKey, 'I')
+    assertEqual(Config.HotbarKeys[1], '1')
+    assertEqual(Config.HotbarKeys[5], '5')
+
+    local officer = { x = 0, y = 0, z = 0 }
+    assertTrue(PedSearch.ClientInRange(officer, { x = 3.0, y = 0, z = 0 }))
+    assertTrue(not PedSearch.ClientInRange(officer, { x = 3.2, y = 0, z = 0 }))
+    local allowed, why = PedSearch.ServerRangeAllows(officer, { x = 3.8, y = 0, z = 0 })
+    assertTrue(allowed and why == 'in_range', 'server tolerates a small coord lag')
+    allowed, why = PedSearch.ServerRangeAllows(officer, { x = 4.2, y = 0, z = 0 })
+    assertTrue(not allowed and why == 'out_of_range')
+
+    local function vector3(x, y, z)
+        return setmetatable({}, { __index = { x = x, y = y, z = z } })
+    end
+    assertTrue(PedSearch.ClientInRange(vector3(0, 0, 0), vector3(1.5, 0, 0)), 'client accepts live vector3 coords')
+    allowed = PedSearch.ServerRangeAllows(vector3(0, 0, 0), vector3(3.6, 0, 0))
+    assertTrue(allowed, 'server accepts live vector3 coords within lag tolerance')
+end)
+
+test('client and server search paths resolve net ids and live ped coords', function()
+    local function readAll(rel)
+        local fh = assert(io.open(root .. '/' .. rel, 'r'))
+        local text = fh:read('*a')
+        fh:close()
+        return text
+    end
+    local client = readAll('client/main.lua')
+    local server = readAll('server/main.lua')
+    local shared = readAll('shared/pedsearch.lua')
+    assertTrue(shared:find('NetworkDoesNetworkIdExist', 1, true) ~= nil)
+    assertTrue(shared:find('NetToPed', 1, true) ~= nil)
+    assertTrue(client:find('PedSearch.ResolveSearchTarget', 1, true) ~= nil)
+    assertTrue(client:find('PedSearch.LivePedCoords', 1, true) ~= nil)
+    assertTrue(client:find('PedSearch.ClientInRange', 1, true) ~= nil)
+    assertTrue(server:find('PedSearch.CoordsFromNetId', 1, true) ~= nil)
+    assertTrue(server:find('PedSearch.ServerRangeAllows', 1, true) ~= nil)
+    assertTrue(server:find('GetEntityCoords(NetworkGetEntityFromNetworkId', 1, true) ~= nil
+        or server:find('GetEntityCoords, NetworkGetEntityFromNetworkId', 1, true) ~= nil
+        or server:find('GetEntityCoords(ped', 1, true) ~= nil)
+    assertTrue(server:find("You are too far from the suspect", 1, true) ~= nil)
 end)
 
 print(('=== DELIB_Inventory v1.0.3 Tests: %d passed, %d failed ==='):format(passed, failed))

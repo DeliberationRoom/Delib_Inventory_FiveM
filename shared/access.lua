@@ -97,12 +97,23 @@ function Access.ValidPedContainerId(containerId, netId)
     return tostring(containerId or '') == expected
 end
 
-function Access.Distance(a, b)
-    if type(a) ~= 'table' or type(b) ~= 'table' then
+local function coordComponent(coords, axis)
+    if coords == nil then
         return nil
     end
-    local ax, ay, az = tonumber(a.x), tonumber(a.y), tonumber(a.z)
-    local bx, by, bz = tonumber(b.x), tonumber(b.y), tonumber(b.z)
+    local ok, value = pcall(function()
+        return coords[axis]
+    end)
+    if not ok then
+        return nil
+    end
+    return tonumber(value)
+end
+
+--- Accepts Lua tables and FiveM vector3 values from GetEntityCoords.
+function Access.Distance(a, b)
+    local ax, ay, az = coordComponent(a, 'x'), coordComponent(a, 'y'), coordComponent(a, 'z')
+    local bx, by, bz = coordComponent(b, 'x'), coordComponent(b, 'y'), coordComponent(b, 'z')
     if not ax or not ay or not az or not bx or not by or not bz then
         return nil
     end
